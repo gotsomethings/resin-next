@@ -22,14 +22,19 @@ func classifyAnonymous(info geoip.AnonymousInfo) string {
 
 // resolveIPType classifies an egress IP.
 //
-// The Anonymous-IP database is the primary “this is not residential” signal:
-// any anonymizer flag (hosting provider, VPN, public proxy, Tor exit) means
-// hosting. Absence of a flag is NOT proof of residential — unflagged ranges
-// include VPN operators (e.g. SoftEther/VPN Gate) and IDC ASNs that the open
-// list misses — so the fallback is the ASN-org classifier, and an ASN that
-// matches neither hosting, mobile nor a consumer ISP is reported as unknown
-// instead of being guessed as residential. ok=false means no data source could
-// classify the IP.
+// Source order: open-anonymous-ip (offline mmdb) → ip-api (cached) → ASN-org
+// keywords. Each step only answers when it has a positive signal; otherwise the
+// next one is tried, and an IP that no source recognises stays unknown (never
+// guessed as residential).
+//
+// - open-anonymous-ip: any anonymizer flag (hosting provider / VPN / public
+//   proxy / Tor exit) means hosting; is_residential_proxy is a positive
+//   residential signal.
+// - ip-api: only its hosting / mobile flags are used. Its proxy flag flags
+//   everyday residential ISPs serving VPN Gate (Korea Telecom, LG POWERCOMM,
+//   SoftBank …) and is never read as hosting.
+// - ASN-org keywords: last resort, and still the only source for mobile when
+//   ip-api has no record for the IP.
 func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 	if s == nil || !ip.IsValid() {
 		return "", false
@@ -54,21 +59,6 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 		}
 	}
 
-	asnKind := ""
-	if s.ASN != nil {
-		if info, ok := s.ASN.Lookup(ip); ok {
-			asnKind = platform.ClassifyIPType(platform.ASNInfo{ASN: info.Number, Org: info.Org})
-		}
-	}
-	switch asnKind {
-	case platform.IPTypeHosting, platform.IPTypeMobile, platform.IPTypeResidential:
-		return asnKind, true
-	}
-	// ip-api is a supplementary source. Only its hosting/mobile flags are used:
-	// its proxy flag flags everyday residential ISPs (Korea Telecom, SoftBank,
-	// LG POWERCOMM) because VPN Gate servers sit on them, so it must never be
-	// read as hosting. The ASN-org classifier above already had its say, which
-	// keeps an ip-api hosting=false-positive (e.g. SoftBank) from winning.
 	if s.IPAPI != nil {
 		if r, ok := s.IPAPI.Lookup(ip); ok {
 			if r.Mobile {
@@ -78,6 +68,17 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 				return platform.IPTypeHosting, true
 			}
 		}
+	}
+
+	asnKind := ""
+	if s.ASN != nil {
+		if info, ok := s.ASN.Lookup(ip); ok {
+			asnKind = platform.ClassifyIPType(platform.ASNInfo{ASN: info.Number, Org: info.Org})
+		}
+	}
+	switch asnKind {
+	case platform.IPTypeHosting, platform.IPTypeMobile, platform.IPTypeResidential:
+		return asnKind, true
 	}
 	if anonLoaded {
 		return platform.IPTypeUnknown, true

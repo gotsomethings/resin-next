@@ -105,27 +105,47 @@ func TestResolveIPType_UnflaggedUsesASN(t *testing.T) {
 	}
 }
 
-// ip-api is a supplementary hosting signal: it fills gaps the offline list
-// misses, but a residential ASN classification must not be overridden by it.
-func TestResolveIPType_IPAPISupplement(t *testing.T) {
+// Source order: open-anonymous-ip → ip-api → ASN keywords.
+func TestResolveIPType_IPAPIBeforeASN(t *testing.T) {
 	anon := &fakeAnonReader{recs: map[string]geoip.AnonymousInfo{}}
 	asn := &fakeASNReader{recs: map[string]geoip.ASNInfo{
 		"10.0.0.10": {Number: 64512, Org: "Some Local Network"},
-		"10.0.0.11": {Number: 17676, Org: "SoftBank Corp."},
+		"10.0.0.12": {Number: 4766, Org: "Korea Telecom"},
 	}}
 	ipapi := geoip.NewIPAPIServiceWithRecords(map[string]geoip.IPAPIRecord{
 		"10.0.0.10": {Query: "10.0.0.10", Hosting: true},
-		"10.0.0.11": {Query: "10.0.0.11", Hosting: true}, // ip-api false positive
+		"10.0.0.11": {Query: "10.0.0.11", Mobile: true},
 	})
 	svc := &ControlPlaneService{
 		Anonymous: geoip.NewAnonymousServiceWithReader(anon),
 		ASN:       geoip.NewASNServiceWithReader(asn),
 		IPAPI:     ipapi,
 	}
+	// ip-api hosting fills the gap left by the offline list and the ASN keywords.
 	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.10")); kind != platform.IPTypeHosting {
-		t.Fatalf("ip-api hosting must fill the gap: got %q", kind)
+		t.Fatalf("ip-api hosting: got %q, want hosting", kind)
 	}
-	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.11")); kind != platform.IPTypeResidential {
-		t.Fatalf("residential ASN must not be overridden by ip-api hosting: got %q", kind)
+	// ip-api mobile.
+	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.11")); kind != platform.IPTypeMobile {
+		t.Fatalf("ip-api mobile: got %q, want mobile", kind)
+	}
+	// Nothing positive from anon/ip-api: ASN keywords decide (consumer ISP).
+	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.12")); kind != platform.IPTypeResidential {
+		t.Fatalf("ASN fallback: got %q, want residential", kind)
+	}
+}
+
+// When nothing can classify the IP it must stay unknown, never residential.
+func TestResolveIPType_UnknownWhenNothingMatches(t *testing.T) {
+	anon := &fakeAnonReader{recs: map[string]geoip.AnonymousInfo{}}
+	asn := &fakeASNReader{recs: map[string]geoip.ASNInfo{
+		"10.0.0.20": {Number: 64512, Org: "Some Local Network"},
+	}}
+	svc := &ControlPlaneService{
+		Anonymous: geoip.NewAnonymousServiceWithReader(anon),
+		ASN:       geoip.NewASNServiceWithReader(asn),
+	}
+	if kind, ok := svc.resolveIPType(netip.MustParseAddr("10.0.0.20")); !ok || kind != platform.IPTypeUnknown {
+		t.Fatalf("unrecognised IP: got (%q, %v), want (unknown, true)", kind, ok)
 	}
 }
