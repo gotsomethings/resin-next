@@ -9,6 +9,28 @@
 - 段落从 `## ` 开始，到下一个 `## ` 或文件结尾为止。
 - 推送 tag 前先在本地跑一遍抽取，确认非空且命中目标版本。
 
+## v1.0.3 — 2026-12-18
+
+### Added
+
+- **IP 类型改用 open-anonymous-ip 离线库判定**：新增 `geoip.AnonymousService`，读取
+  MaxMind 兼容格式的 `open-anonymous-ip.mmdb`（`is_hosting_provider` / `is_anonymous_vpn` /
+  `is_public_proxy` / `is_tor_exit_node` → `hosting`；未标记 IP 与 `is_residential_proxy` → `residential`），
+  随 GeoIP 定时任务每日下载更新并做 SHA256 校验；ASN org 关键词作为回退并继续负责 `mobile`。
+  平台 `ip_type_filters`、节点列表、平台 IP 列表统一走同一解析器。
+- **resin-next 自有代理源可按 IP 类型筛选**：平台可用 `region_filters` + `ip_type_filters`
+  组合出“某国家宽 / 某国机房”，不再依赖上游订阅 tag。
+- 资源页新增「IP 类型库状态」卡片与手动更新（`target=ip_type`）。
+
+### Fixed
+
+- **高级配置关闭后探测仍在跑**：平台探测循环原先只看 `probe_enabled` 与 `probe_url`，未检查
+  `advanced_enabled`。现在 `!advanced_enabled || !probe_enabled || URL 为空` 一律跳过；
+  连接阶段换路（failover）同样受总开关约束。
+- **高级配置开关保存不了**：前端保存 PATCH 漏提交 `advanced_enabled`，导致界面关闭后数据库仍为开。
+- 关闭高级配置时不再校验探测 URL / 判决 / 换路参数（清空 URL 表示不探测），手动拉黑接口明确报错；
+  启动时重新挂载 BlacklistLookup / ASNLookup / IPTypeLookup 并重建平台视图。
+
 ## v1.0.2 — 2026-10-27
 
 ### Fixed
