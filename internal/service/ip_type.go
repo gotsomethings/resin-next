@@ -20,12 +20,16 @@ func classifyAnonymous(info geoip.AnonymousInfo) string {
 	return platform.IPTypeResidential
 }
 
-// resolveIPType classifies an egress IP. The Anonymous-IP database is the
-// primary signal; ASN-org keywords still cover mobile (the anonymous DB has no
-// mobile flag) and catch hosting providers the open list misses. When the
-// Anonymous-IP database is loaded and does not flag an IP, the IP is reported
-// as residential (not flagged as an anonymizer). ok=false means no data source
-// could classify the IP.
+// resolveIPType classifies an egress IP.
+//
+// The Anonymous-IP database is the primary “this is not residential” signal:
+// any anonymizer flag (hosting provider, VPN, public proxy, Tor exit) means
+// hosting. Absence of a flag is NOT proof of residential — unflagged ranges
+// include VPN operators (e.g. SoftEther/VPN Gate) and IDC ASNs that the open
+// list misses — so the fallback is the ASN-org classifier, and an ASN that
+// matches neither hosting, mobile nor a consumer ISP is reported as unknown
+// instead of being guessed as residential. ok=false means no data source could
+// classify the IP.
 func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 	if s == nil || !ip.IsValid() {
 		return "", false
@@ -41,6 +45,12 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 			if classifyAnonymous(info) == platform.IPTypeHosting {
 				return platform.IPTypeHosting, true
 			}
+			// A residential-proxy record is a positive residential signal: the
+			// address sits on a residential ISP. It is still a proxy, but the
+			// bucket is about the network the address belongs to.
+			if info.IsResidentialProxy {
+				return platform.IPTypeResidential, true
+			}
 		}
 	}
 
@@ -50,13 +60,14 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 			asnKind = platform.ClassifyIPType(platform.ASNInfo{ASN: info.Number, Org: info.Org})
 		}
 	}
-	if asnKind == platform.IPTypeHosting || asnKind == platform.IPTypeMobile {
+	switch asnKind {
+	case platform.IPTypeHosting, platform.IPTypeMobile, platform.IPTypeResidential:
 		return asnKind, true
 	}
 	if anonLoaded {
-		return platform.IPTypeResidential, true
+		return platform.IPTypeUnknown, true
 	}
-	if asnKind != "" && asnKind != platform.IPTypeUnknown {
+	if asnKind != "" {
 		return asnKind, true
 	}
 	return "", false

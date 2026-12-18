@@ -9,6 +9,19 @@
 - 段落从 `## ` 开始，到下一个 `## ` 或文件结尾为止。
 - 推送 tag 前先在本地跑一遍抽取，确认非空且命中目标版本。
 
+## v1.0.5 — 2026-12-18
+
+### Fixed
+
+- **`residential` 桶混入大量机房/VPN**：之前「离线库没标记」就一律当 residential，而离线库覆盖不到的
+  VPN 运营商（如 SoftEther / VPN Gate 的 AS36599）和中小 IDC ASN 全被归成住宅。
+  现在只有**正面证据**才算 residential：离线库的 `is_residential_proxy`，或 ASN org 关键字命中消费级 ISP；
+  其余落到 `unknown`。同时清掉 `telecom` 这种会命中 `Telecommunication` 的过宽关键字（改为具体的
+  `china telecom` / `deutsche telekom` / `telecom italia` 等），`colo` 会命中 `Colombia` 也改成 `colocation`。
+  新增 hosting 关键字：softether / vpngate / mullvad / nordvpn / expressvpn / path network / g-core。
+  后果：`residential` 从 598 降到约 260，`hosting` 1515→约 1660，`unknown` 345→约 520；
+  想「排除机房」用 `!hosting`（含 unknown），想「只要住宅」用 `residential`。
+
 ## v1.0.4 — 2026-12-18
 
 ### Changed

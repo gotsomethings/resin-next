@@ -36,21 +36,29 @@ var hostingKeywords = []string{
 	"hosting", "datacenter", "data center", "cloud", "server", "vps",
 	"amazon", "aws", "google", "microsoft", "azure", "alibaba", "aliyun",
 	"tencent", "digitalocean", "linode", "vultr", "ovh", "hetzner",
-	"contabo", "oracle", "leaseweb", "colo", "idc", "m247", "choopa",
+	"contabo", "oracle", "leaseweb", "colocation", "idc", "m247", "choopa",
+	"softether", "vpngate", "vpn gate", "mullvad", "nordvpn", "expressvpn",
+	"private internet access", "hetzner", "path network", "g-core",
 }
 
 // mobileKeywords classifies an ASN org as a mobile/cellular carrier.
 var mobileKeywords = []string{
-	"mobile", "cellular", "wireless", "lte", "4g", "5g",
+	"mobile", "cellular", "wireless", "lte", "4g", "5g", "docomo",
 }
 
 // residentialKeywords classifies an ASN org as a consumer/residential ISP.
 var residentialKeywords = []string{
-	"chinanet", "china telecom", "china unicom", "telecom", "unicom",
+	"chinanet", "china telecom", "china unicom", "unicom",
 	"comcast", "verizon", "at&t", "charter", "cox", "centurylink",
 	"frontier", "spectrum", "bt ", "virgin media", "kddi", "softbank",
 	"broadband", "telefonica", "orange", "viettel", "fpt", "vnpt",
 	"korea telecom", "sk broadband", "lg u+", "airtel", "jio", "bsnl",
+	"telecom italia", "deutsche telekom", "magyar telekom", "pt telekomunikasi",
+	"telkom", "telecom argentina", "telecom egypt", "telecom maroc",
+	"sony network", "ais fibre", "lg powercomm", "lg dacom", "arteria",
+	"biglobe", "asahi net", "its communications", "kt hcn", "wave broadband",
+	"shaw communications", "telekom", "telenet", "ziggo", "proximus",
+	"swisscom", "belgacom", "eircom", "telstra", "optus", "vocus",
 }
 
 // ClassifyIPType derives a coarse IP type from an ASN org name. Keyword
