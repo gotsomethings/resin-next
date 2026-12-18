@@ -392,6 +392,7 @@ func validateIPTypeFiltersOnly(policy platform.Policy) *ServiceError {
 }
 
 func validatePlatformConfig(cfg *platformConfig, validateRegionFilters bool) *ServiceError {
+	// probe_enabled is an explicit switch (exposed again in the UI as 开启探测).
 	if validateRegionFilters {
 		if err := platform.ValidateRegionFilters(cfg.RegionFilters); err != nil {
 			return invalidArg(err.Error())

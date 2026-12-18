@@ -20,6 +20,9 @@ const EXACT_ZH_TO_EN: Record<string, string> = {
   "IP 类型（可选）": "IP type (optional)",
   "按离线 IP 类型库判定，属于基础配置，不依赖高级配置":
     "Classified by the offline IP-type database; a base setting independent of the advanced configuration",
+  "开启探测": "Enable probing",
+  "关闭时不产生任何探测样本（探测 URL 留空同样不会探测）":
+    "When off, no probe samples are produced (an empty probe URL also disables probing)",
   "IP 类型库状态": "IP-type database status",
   "Anonymous-IP 数据库加载时间与下次计划更新":
     "Anonymous-IP database load time and next scheduled update",

@@ -9,6 +9,17 @@
 - 段落从 `## ` 开始，到下一个 `## ` 或文件结尾为止。
 - 推送 tag 前先在本地跑一遍抽取，确认非空且命中目标版本。
 
+## v1.0.9 — 2026-12-18
+
+### Fixed
+
+- **高级配置里没有「开启探测」开关，导致平台永远不探测**：后端探测仍要求 `probe_enabled=true`，
+  而该字段的界面开关在 v1.0.3 被移除，`POST/PATCH` 也不再到前端发送它 —— 于是 KR-OC / KR-HOST-OC
+  这类「高级配置开、URL 也填了」的平台 `probe_enabled=false`，`sweepAll` 永远跳过，IP 列表整列「未测」。
+  现在把开关加回「探测配置」区块（`开启探测`，绑定 `probe_enabled`），保存时随 PATCH 提交；
+  探测条件仍为 `advanced_enabled && probe_enabled && probe_url 非空`，URL 留空同样不探测。
+  启动告警文案也改为「探测关闭（probe_enabled 或 probe_url）」并只在高级开启且实际不会探测时告警。
+
 ## v1.0.8 — 2026-12-18
 
 ### Fixed

@@ -114,7 +114,7 @@ func (p *PlatformProbe) sweepAll() {
 		return
 	}
 	for _, t := range p.cfg.Targets() {
-		if !t.AdvancedEnabled || !t.Probe.Enabled || t.Probe.URL == "" {
+		if !t.AdvancedEnabled || !t.Probe.Enabled || strings.TrimSpace(t.Probe.URL) == "" {
 			continue
 		}
 		select {
@@ -134,7 +134,9 @@ type probeCandidate struct {
 // sweep probes one platform. Disabled platforms are a hard no-op: the guard
 // lives here (not only in sweepAll) so every entry point honours the switch.
 func (p *PlatformProbe) sweep(t PlatformTarget) {
-	if !t.AdvancedEnabled || !t.Probe.Enabled || t.Probe.URL == "" {
+	// Three switches must agree: advanced layer on, 开启探测 on, and a probe URL
+	// set. An empty URL is also a hard no-op.
+	if !t.AdvancedEnabled || !t.Probe.Enabled || strings.TrimSpace(t.Probe.URL) == "" {
 		return
 	}
 	now := time.Now()

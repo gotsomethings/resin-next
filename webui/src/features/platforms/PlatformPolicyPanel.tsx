@@ -578,6 +578,17 @@ export function PlatformPolicyPanel({ platform }: Props) {
         <h4>{t("探测配置")}</h4>
         <p className="muted">{t("用该平台自己的请求模板探测出口 IP，结果归属该 IP。")}</p>
 
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+          <Switch
+            checked={form.probe_enabled}
+            onChange={(e) => setForm({ ...form, probe_enabled: e.target.checked })}
+          />
+          <span>{t("开启探测")}</span>
+        </div>
+        <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>
+          {t("关闭时不产生任何探测样本（探测 URL 留空同样不会探测）")}
+        </p>
+
         <div
           style={{
             display: "grid",

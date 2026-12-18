@@ -468,7 +468,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		// collect samples, so those dimensions silently do nothing. Say so loudly;
 		// we deliberately do NOT flip probe_enabled on the operator's behalf.
 		for _, pl := range persisted {
-			if pl.ProbeEnabled {
+			if pl.ProbeEnabled && (pl.ProbeURL != "" || !pl.AdvancedEnabled) {
 				continue
 			}
 			var dims []string
@@ -485,7 +485,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 				dims = append(dims, "latency_p95_max_ms")
 			}
 			if len(dims) > 0 {
-				log.Printf("WARN platform %q (%s): probe_enabled=false, so %v will never take effect (no probe samples)",
+				log.Printf("WARN platform %q (%s): probing is off (probe_enabled or probe_url), so %v will never take effect (no probe samples)",
 					pl.Name, pl.ID, dims)
 			}
 		}
