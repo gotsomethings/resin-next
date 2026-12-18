@@ -1236,7 +1236,23 @@ func (s *ControlPlaneService) SetPlatformEgressBlacklist(platformID, ipStr strin
 	if blacklisted {
 		s.EvictLeasesForIP(platformID, ip.String())
 	}
+	// The routable view is built from the blacklist predicate, so it has to be
+	// rebuilt right away: otherwise a manual blacklist only drops leases while
+	// the IP stays routable until the next subscription refresh / probe verdict
+	// change rebuilds the platform. Applies on release too, so the IP returns
+	// immediately.
+	s.rebuildPlatformView(platformID)
 	return true, nil
+}
+
+// rebuildPlatformView rebuilds one platform's routable view from the pool.
+func (s *ControlPlaneService) rebuildPlatformView(platformID string) {
+	if s == nil || s.Pool == nil {
+		return
+	}
+	if plat, ok := s.Pool.GetPlatform(platformID); ok && plat != nil {
+		s.Pool.RebuildPlatform(plat)
+	}
 }
 
 // blacklistLookup builds the per-platform blacklist predicate.
@@ -1251,6 +1267,9 @@ func (s *ControlPlaneService) blacklistLookup(platformID string) func(netip.Addr
 
 // EvictLeasesForIP drops every lease pinned to the given egress IP.
 func (s *ControlPlaneService) EvictLeasesForIP(platformID, ip string) int {
+	if s.Router == nil {
+		return 0
+	}
 	leases, err := s.ListLeases(platformID)
 	if err != nil {
 		return 0
