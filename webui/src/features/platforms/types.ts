@@ -81,6 +81,7 @@ export type PlatformCreateInput = {
   allocation_policy?: PlatformAllocationPolicy;
   passive_circuit_breaker_disabled?: boolean;
   advanced_enabled?: boolean;
+  ip_type_filters?: string[];
 };
 
 export type PlatformUpdateInput = {

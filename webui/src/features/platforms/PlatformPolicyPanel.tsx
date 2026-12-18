@@ -40,7 +40,6 @@ type FormState = {
   egress_ip_version: string;
   egress_country_filters: string;
   asn_filters: string;
-  ip_type_filters: string;
   egress_ip_filters: string;
   failover_enabled: boolean;
   failover_max_switches: number;
@@ -77,7 +76,6 @@ function toForm(platform: Platform): FormState {
     egress_ip_version: p.egress_ip_version ?? "",
     egress_country_filters: (p.egress_country_filters ?? []).join(","),
     asn_filters: (p.asn_filters ?? []).join(","),
-    ip_type_filters: (p.ip_type_filters ?? []).join(","),
     egress_ip_filters: (p.egress_ip_filters ?? []).join(","),
     failover_enabled: p.failover_enabled ?? false,
     failover_max_switches: withinRange(p.failover_max_switches, 1, 10, 3),
@@ -329,15 +327,14 @@ export function PlatformPolicyPanel({ platform }: Props) {
 
   // ASN / IP-type dimensions only work when the backend has the matching
   // database loaded. IP type prefers the Anonymous-IP mmdb and falls back to
-  // the ASN keyword classifier.
+  // the ASN keyword classifier. (ip_type itself is a base dimension, edited on
+  // the config tab.)
   const geoipStatusQuery = useQuery({
     queryKey: ["geoip-status"],
     queryFn: getGeoIPStatus,
     staleTime: 60000,
   });
   const asnAvailable = geoipStatusQuery.data?.asn_available ?? false;
-  const ipTypeAvailable =
-    (geoipStatusQuery.data?.ip_type_available ?? false) || asnAvailable;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -368,7 +365,6 @@ export function PlatformPolicyPanel({ platform }: Props) {
         egress_ip_version: form.egress_ip_version,
         egress_country_filters: splitList(form.egress_country_filters),
         asn_filters: splitList(form.asn_filters),
-        ip_type_filters: splitList(form.ip_type_filters),
         egress_ip_filters: splitList(form.egress_ip_filters),
         failover_enabled: form.failover_enabled,
         failover_max_switches: form.failover_max_switches,
@@ -825,29 +821,6 @@ export function PlatformPolicyPanel({ platform }: Props) {
               <option value="v6">IPv6</option>
             </Select>
             <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>{t("按实测出口 IP 判定")}</p>
-          </div>
-
-          <div>
-            <label className="field-label" style={{ display: "block", marginBottom: 6 }}>{t("IP 类型")}</label>
-            <Select
-              value={form.ip_type_filters}
-              onChange={(e) => setForm({ ...form, ip_type_filters: e.target.value })}
-            >
-              <option value="">{t("不限")}</option>
-              <option value="residential">{t("住宅")}</option>
-              <option value="hosting">{t("机房")}</option>
-              <option value="mobile">{t("移动")}</option>
-              <option value="unknown">{t("其他")}</option>
-              <option value="!hosting">{t("非机房")}</option>
-              <option value="!residential">{t("非住宅")}</option>
-              <option value="!unknown">{t("非其他")}</option>
-            </Select>
-            <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>{t("按 ASN 组织名启发式判定")}</p>
-            {!ipTypeAvailable && (
-              <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>
-                {t("需 IP 类型库或 ASN 库；当前未安装，此维度不生效")}
-              </p>
-            )}
           </div>
 
           <div>

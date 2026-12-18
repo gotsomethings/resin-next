@@ -678,6 +678,23 @@ export function PlatformDetailPage() {
                     </p>
                   </div>
 
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="detail-edit-ip-type">
+                      {t("IP 类型")}
+                    </label>
+                    <Select id="detail-edit-ip-type" {...editForm.register("ip_type_filter")}>
+                      <option value="">{t("不限")}</option>
+                      <option value="residential">{t("住宅")}</option>
+                      <option value="hosting">{t("机房")}</option>
+                      <option value="mobile">{t("移动")}</option>
+                      <option value="!hosting">{t("非机房")}</option>
+                      <option value="!residential">{t("非住宅")}</option>
+                    </Select>
+                    <p className="muted" style={{ marginTop: 4, fontSize: 12 }}>
+                      {t("按离线 IP 类型库判定，属于基础配置，不依赖高级配置")}
+                    </p>
+                  </div>
+
                   <div className="platform-config-actions">
                     <Button type="submit" disabled={updateMutation.isPending}>
                       {updateMutation.isPending ? t("保存中...") : t("保存配置")}

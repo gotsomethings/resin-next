@@ -48,8 +48,9 @@ func TestFilter_IPTypeFallsBackToASNWhenLookupMisses(t *testing.T) {
 	}
 }
 
-// A platform with the advanced master switch off ignores the IP-type filter.
-func TestFilter_IPTypeIgnoredWhenAdvancedDisabled(t *testing.T) {
+// ip_type is a base dimension: the filter applies even with the advanced master
+// switch off (it is an offline per-IP property, not part of the advanced layer).
+func TestFilter_IPTypeAppliesWhenAdvancedDisabled(t *testing.T) {
 	h := makeHash(`{"type":"ss","server":"7.7.7.43","port":443}`)
 	entry := makeFullyRoutableEntry(h, "sub1")
 
@@ -59,7 +60,7 @@ func TestFilter_IPTypeIgnoredWhenAdvancedDisabled(t *testing.T) {
 	p.Policy = Policy{IPTypeFilters: []string{"residential"}}
 
 	rebuildOne(t, p, h, entry)
-	if got := p.View().Size(); got != 1 {
-		t.Fatalf("advanced off must ignore the IP-type filter, got size %d", got)
+	if got := p.View().Size(); got != 0 {
+		t.Fatalf("advanced off must still apply the base IP-type filter, got size %d", got)
 	}
 }

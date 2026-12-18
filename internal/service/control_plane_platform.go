@@ -381,6 +381,16 @@ func setPlatformAllocationPolicy(cfg *platformConfig, policy string) *ServiceErr
 	return nil
 }
 
+// validateIPTypeFiltersOnly validates the base ip_type_filters dimension on its
+// own, so it can be checked while the advanced layer (and its validation) is
+// switched off.
+func validateIPTypeFiltersOnly(policy platform.Policy) *ServiceError {
+	if err := platform.ValidateIPTypeFilters(policy.IPTypeFilters); err != nil {
+		return invalidArg(err.Error())
+	}
+	return nil
+}
+
 func validatePlatformConfig(cfg *platformConfig, validateRegionFilters bool) *ServiceError {
 	if validateRegionFilters {
 		if err := platform.ValidateRegionFilters(cfg.RegionFilters); err != nil {
@@ -393,8 +403,10 @@ func validatePlatformConfig(cfg *platformConfig, validateRegionFilters bool) *Se
 	// With the advanced master switch off none of the advanced layer is
 	// active: policy dimensions, probe/verdict and failover are ignored by the
 	// runtime, so stale or empty values there must not block saving.
+	// ip_type_filters is a BASE dimension (offline per-IP lookup), not part of
+	// the advanced layer, so it is still validated here.
 	if !cfg.AdvancedEnabled {
-		return nil
+		return validateIPTypeFiltersOnly(cfg.Policy)
 	}
 	if err := platform.Validate(cfg.Policy); err != nil {
 		return invalidArg(err.Error())
@@ -1007,6 +1019,7 @@ func (s *ControlPlaneService) PreviewFilter(req PreviewFilterRequest) ([]NodeSum
 		string(platform.ReverseProxyEmptyAccountBehaviorRandom), "", "BALANCED", false,
 	)
 	tmp.ASNLookup = s.asnLookupFunc()
+	tmp.IPTypeLookup = s.ipTypeLookupFunc()
 
 	subLookup := s.Pool.MakeSubLookup()
 	poolRange := func(fn func(node.Hash, *node.NodeEntry) bool) {

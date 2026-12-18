@@ -380,13 +380,8 @@ func (p *Platform) matchASNAndIPTypeFilters(egressIP netip.Addr) bool {
 		}
 	}
 	if needIPType {
-		if p.IPTypeLookup != nil {
-			if kind, ok := p.IPTypeLookup(egressIP); ok {
-				return MatchIPTypeKind(kind, true, pol.IPTypeFilters)
-			}
-		}
-		if p.ASNLookup != nil {
-			return MatchIPTypeFilter(info, asnOK, pol.IPTypeFilters)
+		if !p.matchIPTypeFilters(egressIP) {
+			return false
 		}
 	}
 	return true
@@ -414,6 +409,33 @@ func (p *Platform) MatchesBaseConfig(
 		if !MatchRegionFilter(entry.GetRegion(geoLookup), p.RegionFilters) {
 			return false
 		}
+	}
+	// ip_type is a base dimension: it is a static per-IP property (offline
+	// database lookup), just like region, and does not depend on probing or any
+	// other advanced feature.
+	if len(p.Policy.IPTypeFilters) > 0 && !p.matchIPTypeFilters(entry.GetEgressIP()) {
+		return false
+	}
+	return true
+}
+
+// matchIPTypeFilters evaluates ip_type_filters for one egress IP. It prefers the
+// dedicated IPTypeLookup (Anonymous-IP mmdb) and falls back to the ASN-org
+// keyword classifier when the lookup has no answer; with no lookup available at
+// all the dimension is skipped so the platform is not emptied.
+func (p *Platform) matchIPTypeFilters(egressIP netip.Addr) bool {
+	filters := p.Policy.IPTypeFilters
+	if len(filters) == 0 {
+		return true
+	}
+	if p.IPTypeLookup != nil {
+		if kind, ok := p.IPTypeLookup(egressIP); ok {
+			return MatchIPTypeKind(kind, true, filters)
+		}
+	}
+	if p.ASNLookup != nil {
+		info, ok := p.ASNLookup(egressIP)
+		return MatchIPTypeFilter(info, ok, filters)
 	}
 	return true
 }

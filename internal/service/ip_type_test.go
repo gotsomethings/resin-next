@@ -48,3 +48,21 @@ func TestResolveIPType_NoSource(t *testing.T) {
 		t.Fatal("no data source must yield a nil lookup")
 	}
 }
+
+// ip_type_filters is a base dimension: it must stay validatable and saveable
+// while the advanced master switch is off.
+func TestValidatePlatformConfig_IPTypeFiltersWhenAdvancedDisabled(t *testing.T) {
+	cfg := &platformConfig{
+		AdvancedEnabled:                  false,
+		ReverseProxyEmptyAccountBehavior: string(platform.ReverseProxyEmptyAccountBehaviorRandom),
+		ReverseProxyMissAction:           string(platform.ReverseProxyMissActionTreatAsEmpty),
+	}
+	cfg.Policy.IPTypeFilters = []string{"residential"}
+	if svcErr := validatePlatformConfig(cfg, true); svcErr != nil {
+		t.Fatalf("valid ip_type_filters with advanced off must pass: %+v", svcErr)
+	}
+	cfg.Policy.IPTypeFilters = []string{"bogus"}
+	if svcErr := validatePlatformConfig(cfg, true); svcErr == nil {
+		t.Fatal("invalid ip_type_filters must be rejected even with advanced off")
+	}
+}

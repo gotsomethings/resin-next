@@ -17,6 +17,9 @@ const EXACT_ZH_TO_EN: Record<string, string> = {
     "Currently off: every advanced setting below is inactive and not validated (edits are kept on save and take effect when re-enabled)",
   "需 IP 类型库或 ASN 库；当前未安装，此维度不生效":
     "Needs the IP-type database or the ASN database; neither is installed, so this dimension has no effect",
+  "IP 类型（可选）": "IP type (optional)",
+  "按离线 IP 类型库判定，属于基础配置，不依赖高级配置":
+    "Classified by the offline IP-type database; a base setting independent of the advanced configuration",
   "IP 类型库状态": "IP-type database status",
   "Anonymous-IP 数据库加载时间与下次计划更新":
     "Anonymous-IP database load time and next scheduled update",
@@ -246,7 +249,8 @@ Note: Once enabled, requests without authentication information are rejected ins
   "近 {{min}} 分钟探测成功率": "Probe success rate over the last {{min}} min",
   "探测连续成功 {{n}} 次解除拉黑": "{{n}} consecutive successful probes lift the blacklist",
   "仅列出通过高级规则过滤、当前有节点的出口 IP；带「使用中」标记的正在被租约使用。": "Only egress IPs that pass the advanced rules and currently have nodes; those marked in use are held by leases.",
-  "池": "Pool",
+  "池": "Pool",
+
   "所属池": "Pool",
   "高级": "Advanced",
   "仅基础": "Base only",
