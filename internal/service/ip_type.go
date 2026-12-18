@@ -59,6 +59,15 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 		}
 	}
 
+	// ASN classification is needed both as the fallback and as the veto for the
+	// ip-api proxy flag below.
+	asnKind := ""
+	if s.ASN != nil {
+		if info, ok := s.ASN.Lookup(ip); ok {
+			asnKind = platform.ClassifyIPType(platform.ASNInfo{ASN: info.Number, Org: info.Org})
+		}
+	}
+
 	if s.IPAPI != nil {
 		if r, ok := s.IPAPI.Lookup(ip); ok {
 			if r.Mobile {
@@ -67,15 +76,16 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 			if r.Hosting {
 				return platform.IPTypeHosting, true
 			}
+			// ip-api flags every VPN Gate exit as proxy=true, and those sit on
+			// consumer lines (Korea Telecom, LG POWERCOMM, SoftBank, KDDI …).
+			// Only trust the proxy flag when the ASN is not a consumer ISP —
+			// the ASN keyword classifier has the final say for those.
+			if r.Proxy && asnKind != platform.IPTypeResidential {
+				return platform.IPTypeHosting, true
+			}
 		}
 	}
 
-	asnKind := ""
-	if s.ASN != nil {
-		if info, ok := s.ASN.Lookup(ip); ok {
-			asnKind = platform.ClassifyIPType(platform.ASNInfo{ASN: info.Number, Org: info.Org})
-		}
-	}
 	switch asnKind {
 	case platform.IPTypeHosting, platform.IPTypeMobile, platform.IPTypeResidential:
 		return asnKind, true

@@ -9,6 +9,18 @@
 - 段落从 `## ` 开始，到下一个 `## ` 或文件结尾为止。
 - 推送 tag 前先在本地跑一遍抽取，确认非空且命中目标版本。
 
+## v1.0.7 — 2026-12-18
+
+### Changed
+
+- **启用 ip-api 的 `proxy` 标志，但加消费级 ISP 否决**：`proxy=true` 只有在 ASN 关键字没有把该 IP
+  判成消费级 ISP 时才算 hosting。实测被 ip-api 标 proxy 的家宽（Korea Telecom 58、Sony 13、
+  LG POWERCOMM 7、SK Broadband 5、KDDI 5、SoftBank 3…）全部由 ASN 关键字挡回 `residential`；
+  被标 proxy 的 hosting 全是 IDC（GTHost、Datacamp、SoftEther、Greenhost、GSL、Alibaba、Oracle…）。
+  效果：41 个 `unknown`（有出口 IP）转成 `hosting`，0 个 residential/mobile 被误改。
+- **补消费级 ISP 关键字**：rostelecom / vodafone / aknet / time dotcom / splius / wi-net / optage /
+  internet initiative japan / hkt limited / editnet / 2connect / wicam / ntt pc / global sarana。
+
 ## v1.0.6 — 2026-12-18
 
 ### Changed

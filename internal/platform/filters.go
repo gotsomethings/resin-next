@@ -59,6 +59,9 @@ var residentialKeywords = []string{
 	"biglobe", "asahi net", "its communications", "kt hcn", "wave broadband",
 	"shaw communications", "telekom", "telenet", "ziggo", "proximus",
 	"swisscom", "belgacom", "eircom", "telstra", "optus", "vocus",
+	"rostelecom", "vodafone", "aknet", "time dotcom", "splius", "wi-net",
+	"optage", "internet initiative japan", "hkt limited", "editnet",
+	"2connect", "wicam", "ntt pc", "global sarana",
 }
 
 // ClassifyIPType derives a coarse IP type from an ASN org name. Keyword

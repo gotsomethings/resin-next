@@ -149,3 +149,35 @@ func TestResolveIPType_UnknownWhenNothingMatches(t *testing.T) {
 		t.Fatalf("unrecognised IP: got (%q, %v), want (unknown, true)", kind, ok)
 	}
 }
+
+// ip-api's proxy flag is trusted only when the ASN is not a consumer ISP: KT /
+// LG POWERCOMM / SoftBank style lines are flagged proxy=true by ip-api because
+// VPN Gate exits sit on them, and they must stay residential.
+func TestResolveIPType_ProxyVetoedByConsumerASN(t *testing.T) {
+	anon := &fakeAnonReader{recs: map[string]geoip.AnonymousInfo{}}
+	asn := &fakeASNReader{recs: map[string]geoip.ASNInfo{
+		"10.0.1.1": {Number: 4766, Org: "Korea Telecom"},
+		"10.0.1.2": {Number: 17858, Org: "LG POWERCOMM"},
+		"10.0.1.3": {Number: 17676, Org: "SoftBank Corp."},
+		"10.0.1.4": {Number: 29222, Org: "Some IDC Ltd"},
+	}}
+	ipapi := geoip.NewIPAPIServiceWithRecords(map[string]geoip.IPAPIRecord{
+		"10.0.1.1": {Query: "10.0.1.1", Proxy: true},
+		"10.0.1.2": {Query: "10.0.1.2", Proxy: true},
+		"10.0.1.3": {Query: "10.0.1.3", Proxy: true},
+		"10.0.1.4": {Query: "10.0.1.4", Proxy: true},
+	})
+	svc := &ControlPlaneService{
+		Anonymous: geoip.NewAnonymousServiceWithReader(anon),
+		ASN:       geoip.NewASNServiceWithReader(asn),
+		IPAPI:     ipapi,
+	}
+	for _, ip := range []string{"10.0.1.1", "10.0.1.2", "10.0.1.3"} {
+		if kind, _ := svc.resolveIPType(netip.MustParseAddr(ip)); kind != platform.IPTypeResidential {
+			t.Fatalf("%s: consumer ISP flagged proxy must stay residential, got %q", ip, kind)
+		}
+	}
+	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.1.4")); kind != platform.IPTypeHosting {
+		t.Fatalf("unknown ASN flagged proxy should become hosting, got %q", kind)
+	}
+}
