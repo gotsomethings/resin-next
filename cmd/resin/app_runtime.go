@@ -38,6 +38,7 @@ type resinApp struct {
 	geoSvc          *geoip.Service
 	asnSvc          *geoip.ASNService
 	anonSvc         *geoip.AnonymousService
+	ipapiSvc        *geoip.IPAPIService
 	topoRuntime     *topologyRuntime
 	flushWorker     *state.CacheFlushWorker
 	metricsDB       *metrics.MetricsRepo
@@ -49,6 +50,7 @@ type resinApp struct {
 	platformProbe   *probe.PlatformProbe
 	verdicts        *service.VerdictStore
 	governor        *probe.Governor
+	ipapiStopCh     chan struct{}
 }
 
 func run() error {
@@ -148,6 +150,12 @@ func (a *resinApp) initTopologyRuntime(engine *state.StateEngine) (*netutil.Retr
 	// the GeoIP service owns download, SHA256 verification, staleness and reload.
 	a.anonSvc = geoip.NewAnonymousService(filepath.Join(a.envCfg.CacheDir, geoip.DefaultAnonymousFilename))
 	a.geoSvc.AttachAnonymous(a.anonSvc)
+
+	// ip-api is a supplementary ip_type source (hosting / mobile flags only; its
+	// proxy flag is unusable). The cache is a local JSON file refreshed in the
+	// background; classification never makes a network call.
+	a.ipapiSvc = geoip.NewIPAPIService(geoip.DefaultIPAPICachePath(a.envCfg.CacheDir))
+	a.ipapiSvc.Load()
 
 	// Phase 3: Topology (pool, probe, scheduler).
 	topoRuntime, err := newTopologyRuntime(
@@ -346,6 +354,62 @@ func (a *resinApp) initObservability() error {
 	return nil
 }
 
+// startIPAPIRefresher periodically pulls ip-api records for egress IPs that
+// have no fresh cache entry. Classification itself never hits the network: it
+// only reads the local cache, so an unavailable ip-api degrades gracefully.
+func (a *resinApp) startIPAPIRefresher() {
+	if a.ipapiSvc == nil {
+		return
+	}
+	a.ipapiStopCh = make(chan struct{})
+	go func() {
+		const tick = 5 * time.Minute
+		collect := func() []netip.Addr {
+			seen := make(map[netip.Addr]struct{})
+			var ips []netip.Addr
+			a.topoRuntime.pool.Range(func(_ node.Hash, entry *node.NodeEntry) bool {
+				if ip := entry.GetEgressIP(); ip.IsValid() {
+					ip = ip.Unmap()
+					if _, dup := seen[ip]; !dup {
+						seen[ip] = struct{}{}
+						ips = append(ips, ip)
+					}
+				}
+				return true
+			})
+			return ips
+		}
+
+		run := func() {
+			ips := collect()
+			if len(ips) == 0 {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			updated, err := a.ipapiSvc.Refresh(ctx, ips)
+			if err != nil {
+				log.Printf("ip-api refresh: %v (updated=%d)", err, updated)
+			} else if updated > 0 {
+				log.Printf("ip-api refresh: cached %d new IP(s)", updated)
+			}
+		}
+
+		run()
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-a.ipapiStopCh:
+				return
+			case <-ticker.C:
+				run()
+			}
+		}
+	}()
+	log.Println("ip-api refresher started (tick=5m)")
+}
+
 func (a *resinApp) startBackgroundServices() {
 	// --- Step 8 Batch 1: CacheFlushWorker + GeoIP + MetricsManager ---
 	a.flushWorker.Start()
@@ -353,6 +417,8 @@ func (a *resinApp) startBackgroundServices() {
 
 	startGeoIPService(a.geoSvc)
 	log.Println("GeoIP service started (batch 1)")
+
+	a.startIPAPIRefresher()
 
 	a.metricsManager.Start()
 	log.Println("Metrics manager started (batch 1)")
@@ -439,6 +505,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		GeoIP:          a.geoSvc,
 		ASN:            a.asnSvc,
 		Anonymous:      a.anonSvc,
+		IPAPI:          a.ipapiSvc,
 		MatcherRuntime: a.accountMatcher,
 	}
 
@@ -798,6 +865,10 @@ func (a *resinApp) shutdown(ctx context.Context) {
 
 	a.geoSvc.Stop()
 	log.Println("GeoIP service stopped")
+	if a.ipapiStopCh != nil {
+		close(a.ipapiStopCh)
+		log.Println("ip-api refresher stopped")
+	}
 
 	// 2. Stop observability sinks (flush remaining data).
 	a.requestlogSvc.Stop()

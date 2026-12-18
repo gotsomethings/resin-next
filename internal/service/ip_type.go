@@ -64,6 +64,21 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 	case platform.IPTypeHosting, platform.IPTypeMobile, platform.IPTypeResidential:
 		return asnKind, true
 	}
+	// ip-api is a supplementary source. Only its hosting/mobile flags are used:
+	// its proxy flag flags everyday residential ISPs (Korea Telecom, SoftBank,
+	// LG POWERCOMM) because VPN Gate servers sit on them, so it must never be
+	// read as hosting. The ASN-org classifier above already had its say, which
+	// keeps an ip-api hosting=false-positive (e.g. SoftBank) from winning.
+	if s.IPAPI != nil {
+		if r, ok := s.IPAPI.Lookup(ip); ok {
+			if r.Mobile {
+				return platform.IPTypeMobile, true
+			}
+			if r.Hosting {
+				return platform.IPTypeHosting, true
+			}
+		}
+	}
 	if anonLoaded {
 		return platform.IPTypeUnknown, true
 	}
@@ -77,7 +92,7 @@ func (s *ControlPlaneService) resolveIPType(ip netip.Addr) (string, bool) {
 // nil means no classification source is available at all, so ip_type_filters
 // stays inactive.
 func (s *ControlPlaneService) ipTypeLookupFunc() platform.IPTypeLookupFunc {
-	if s == nil || (s.Anonymous == nil && s.ASN == nil) {
+	if s == nil || (s.Anonymous == nil && s.ASN == nil && s.IPAPI == nil) {
 		return nil
 	}
 	return func(ip netip.Addr) (string, bool) {

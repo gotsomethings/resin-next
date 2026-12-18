@@ -104,3 +104,28 @@ func TestResolveIPType_UnflaggedUsesASN(t *testing.T) {
 		t.Fatalf("IDC ASN with unrecognised name: got %q, want unknown", kind)
 	}
 }
+
+// ip-api is a supplementary hosting signal: it fills gaps the offline list
+// misses, but a residential ASN classification must not be overridden by it.
+func TestResolveIPType_IPAPISupplement(t *testing.T) {
+	anon := &fakeAnonReader{recs: map[string]geoip.AnonymousInfo{}}
+	asn := &fakeASNReader{recs: map[string]geoip.ASNInfo{
+		"10.0.0.10": {Number: 64512, Org: "Some Local Network"},
+		"10.0.0.11": {Number: 17676, Org: "SoftBank Corp."},
+	}}
+	ipapi := geoip.NewIPAPIServiceWithRecords(map[string]geoip.IPAPIRecord{
+		"10.0.0.10": {Query: "10.0.0.10", Hosting: true},
+		"10.0.0.11": {Query: "10.0.0.11", Hosting: true}, // ip-api false positive
+	})
+	svc := &ControlPlaneService{
+		Anonymous: geoip.NewAnonymousServiceWithReader(anon),
+		ASN:       geoip.NewASNServiceWithReader(asn),
+		IPAPI:     ipapi,
+	}
+	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.10")); kind != platform.IPTypeHosting {
+		t.Fatalf("ip-api hosting must fill the gap: got %q", kind)
+	}
+	if kind, _ := svc.resolveIPType(netip.MustParseAddr("10.0.0.11")); kind != platform.IPTypeResidential {
+		t.Fatalf("residential ASN must not be overridden by ip-api hosting: got %q", kind)
+	}
+}

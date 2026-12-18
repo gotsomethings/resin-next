@@ -19,6 +19,7 @@ type GeoIPStatus struct {
 	IPTypeAvailable     bool   `json:"ip_type_available"`
 	IPTypeDBMtime       string `json:"ip_type_db_mtime"`
 	IPTypeNextUpdate    string `json:"ip_type_next_update"`
+	IPAPICached         int    `json:"ip_api_cached"`
 }
 
 // GetGeoIPStatus returns the current GeoIP status.
@@ -56,6 +57,9 @@ func (s *ControlPlaneService) GetGeoIPStatus() GeoIPStatus {
 		if loaded, _, _ := s.Anonymous.Status(); loaded {
 			status.IPTypeAvailable = true
 		}
+	}
+	if s.IPAPI != nil {
+		status.IPAPICached = s.IPAPI.Count()
 	}
 	return status
 }

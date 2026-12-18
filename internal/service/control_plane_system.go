@@ -58,6 +58,7 @@ type ControlPlaneService struct {
 	GeoIP           *geoip.Service
 	ASN             *geoip.ASNService
 	Anonymous       *geoip.AnonymousService
+	IPAPI           *geoip.IPAPIService
 	ProbeMgr        *probe.ProbeManager
 	PlatformProbe   *probe.PlatformProbe
 	Verdicts        *VerdictStore

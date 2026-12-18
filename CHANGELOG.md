@@ -11,6 +11,16 @@
 
 ## v1.0.5 — 2026-12-18
 
+### Added
+
+- **ip-api.com 作为 IP 类型的补充信号**：新增 `geoip.IPAPIService`（批量接口，每批 100 个、2 秒间隔，
+  本地 JSON 缓存 7 天过期，每 5 分钟后台补查缺失 IP，分类路径只读缓存不发网络请求）。
+  只采用它的 `hosting` / `mobile` 标志：**`proxy` 标志绝不使用**——VPN Gate 落地在普通 ISP 上，
+  ip-api 会把 Korea Telecom、LG POWERCOMM、SoftBank 这类住宅宽带标成 proxy=true。
+  优先级：离线库 anonymizer 标记 → ASN 关键字（住宅/移动/机房）→ ip-api hosting/mobile → `unknown`。
+  实测同批 186 个出口 IP：两者一致 150，离线库多判出 43 个机房（Datacamp/GTHost/Greenhost/GSL 等），
+  ip-api 多判出 7 个（其中 SoftBank 是误报，被 ASN 关键字挡下）。
+
 ### Fixed
 
 - **`residential` 桶混入大量机房/VPN**：之前「离线库没标记」就一律当 residential，而离线库覆盖不到的
