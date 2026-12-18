@@ -5,6 +5,10 @@ export type GeoIPStatus = {
   asn_available: boolean;
   asn_db_mtime: string;
   asn_next_update: string;
+  /** True when the Anonymous-IP (IP type) database is loaded. */
+  ip_type_available: boolean;
+  ip_type_db_mtime: string;
+  ip_type_next_update: string;
 };
 
 export type GeoIPLookupResult = {

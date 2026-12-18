@@ -18,6 +18,9 @@ export async function getGeoIPStatus(): Promise<GeoIPStatus> {
     asn_available: Boolean(data.asn_available),
     asn_db_mtime: data.asn_db_mtime || "",
     asn_next_update: data.asn_next_update || "",
+    ip_type_available: Boolean(data.ip_type_available),
+    ip_type_db_mtime: data.ip_type_db_mtime || "",
+    ip_type_next_update: data.ip_type_next_update || "",
   };
 }
 
@@ -38,7 +41,7 @@ export async function lookupIPBatch(ips: string[]): Promise<GeoIPLookupResult[]>
   return data.results.map(normalizeLookupResult);
 }
 
-export type GeoIPUpdateTarget = "geoip" | "asn" | "all";
+export type GeoIPUpdateTarget = "geoip" | "asn" | "ip_type" | "all";
 
 export async function updateGeoIPNow(
   target: GeoIPUpdateTarget = "all",

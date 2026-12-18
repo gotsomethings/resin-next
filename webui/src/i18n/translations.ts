@@ -13,6 +13,20 @@ const EXACT_ZH_TO_EN: Record<string, string> = {
   "ASN 数据库已加载": "ASN database loaded",
   "ASN 数据库未加载": "ASN database not loaded",
   "ASN 库未安装，ASN 与 IP 类型筛选暂不生效": "ASN database not installed; ASN and IP-type filters have no effect",
+  "当前已关闭：下方高级设置全部不生效，也不会被校验（修改后保存仍会保留，重新开启即生效）":
+    "Currently off: every advanced setting below is inactive and not validated (edits are kept on save and take effect when re-enabled)",
+  "需 IP 类型库或 ASN 库；当前未安装，此维度不生效":
+    "Needs the IP-type database or the ASN database; neither is installed, so this dimension has no effect",
+  "IP 类型库状态": "IP-type database status",
+  "Anonymous-IP 数据库加载时间与下次计划更新":
+    "Anonymous-IP database load time and next scheduled update",
+  "IP 类型库更新时间": "IP-type database updated",
+  "IP 类型库下次计划更新": "IP-type next scheduled update",
+  "IP 类型库未安装，IP 类型判断回退到 ASN 关键词":
+    "IP-type database not installed; IP type falls back to ASN keywords",
+  "IP 类型库已加载": "IP-type database loaded",
+  "IP 类型库未加载": "IP-type database not loaded",
+  "IP 类型库更新任务已执行": "IP-type database update task has been triggered",
 
   "需 ASN 库；当前未安装，此维度不生效":
     "Needs the ASN database; it is not installed, so this dimension has no effect",

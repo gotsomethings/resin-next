@@ -187,10 +187,10 @@ func applyProbePatch(probe *platform.ProbeConfig, verdict *platform.VerdictConfi
 }
 
 func validateProbeConfig(c platform.ProbeConfig) *ServiceError {
-	if c.Enabled {
-		if strings.TrimSpace(c.URL) == "" {
-			return invalidArg("probe_url: required when probe_enabled is true")
-		}
+	// An empty probe URL simply means "do not probe this platform": the runtime
+	// guard requires an advanced-enabled platform with a non-empty URL. Only
+	// validate the URL when one was provided.
+	if strings.TrimSpace(c.URL) != "" {
 		if _, err := parseHTTPAbsoluteURL("probe_url", c.URL); err != nil {
 			return err
 		}

@@ -132,7 +132,8 @@ func probeFixture(t *testing.T, mode string, ip string) (*topology.GlobalNodePoo
 
 func newTarget() PlatformTarget {
 	return PlatformTarget{
-		ID: "p1",
+		ID:              "p1",
+		AdvancedEnabled: true,
 		Probe: platform.ProbeConfig{
 			Enabled:    true,
 			URL:        "http://probe.local/check",
@@ -205,6 +206,37 @@ func TestPlatformProbe_DisabledPlatformSkipsEntirely(t *testing.T) {
 
 	if fv.calls != 0 {
 		t.Fatalf("disabled probe must not record anything, got %d calls", fv.calls)
+	}
+}
+
+// The advanced master switch off must stop probing even when probe_enabled is
+// true and a probe URL is configured.
+func TestPlatformProbe_AdvancedDisabledSkipsEntirely(t *testing.T) {
+	pool, _ := probeFixture(t, "ok", "10.2.0.9")
+	fv := newFakeVerdict()
+	pp := NewPlatformProbe(PlatformProbeConfig{Pool: pool, Verdict: fv})
+
+	tgt := newTarget()
+	tgt.AdvancedEnabled = false
+	pp.sweep(tgt)
+
+	if fv.calls != 0 {
+		t.Fatalf("advanced-disabled platform must not record anything, got %d calls", fv.calls)
+	}
+}
+
+// An empty probe URL means "do not probe" rather than an error.
+func TestPlatformProbe_EmptyURLSkipsEntirely(t *testing.T) {
+	pool, _ := probeFixture(t, "ok", "10.2.0.10")
+	fv := newFakeVerdict()
+	pp := NewPlatformProbe(PlatformProbeConfig{Pool: pool, Verdict: fv})
+
+	tgt := newTarget()
+	tgt.Probe.URL = ""
+	pp.sweep(tgt)
+
+	if fv.calls != 0 {
+		t.Fatalf("empty probe URL must not record anything, got %d calls", fv.calls)
 	}
 }
 

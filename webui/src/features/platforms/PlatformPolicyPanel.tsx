@@ -327,17 +327,22 @@ export function PlatformPolicyPanel({ platform }: Props) {
     refetchInterval: 15000,
   });
 
-  // ASN / IP-type dimensions only work when the backend has an ASN database.
+  // ASN / IP-type dimensions only work when the backend has the matching
+  // database loaded. IP type prefers the Anonymous-IP mmdb and falls back to
+  // the ASN keyword classifier.
   const geoipStatusQuery = useQuery({
     queryKey: ["geoip-status"],
     queryFn: getGeoIPStatus,
     staleTime: 60000,
   });
   const asnAvailable = geoipStatusQuery.data?.asn_available ?? false;
+  const ipTypeAvailable =
+    (geoipStatusQuery.data?.ip_type_available ?? false) || asnAvailable;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       const patch: PlatformUpdateInput = {
+        advanced_enabled: form.advanced_enabled,
         probe_enabled: form.probe_enabled,
         probe_url: form.probe_url,
         probe_method: form.probe_method,
@@ -436,6 +441,11 @@ export function PlatformPolicyPanel({ platform }: Props) {
   // message localized and puts it under the offending field.
   const validateForm = (f: FormState): Record<string, string> => {
     const out: Record<string, string> = {};
+    if (!f.advanced_enabled) {
+      // Everything below belongs to the advanced layer; with the master switch
+      // off the backend ignores these fields and does not validate them.
+      return out;
+    }
     const intMin = (key: string, value: number, min: number) => {
       if (!Number.isFinite(value) || value < min) {
         out[key] = t("必须是 ≥ {{min}} 的整数", { min });
@@ -551,8 +561,23 @@ export function PlatformPolicyPanel({ platform }: Props) {
         <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>
           {t("关闭后平台只按基础配置过滤，探测、判决与高级筛选维度均不生效")}
         </p>
+        {!form.advanced_enabled ? (
+          <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>
+            {t("当前已关闭：下方高级设置全部不生效，也不会被校验（修改后保存仍会保留，重新开启即生效）")}
+          </p>
+        ) : null}
       </section>
 
+      <fieldset
+        disabled={!form.advanced_enabled}
+        style={{
+          border: "none",
+          padding: 0,
+          margin: 0,
+          opacity: form.advanced_enabled ? 1 : 0.55,
+          minWidth: 0,
+        }}
+      >
       <section className="syscfg-section">
         <h4>{t("探测配置")}</h4>
         <p className="muted">{t("用该平台自己的请求模板探测出口 IP，结果归属该 IP。")}</p>
@@ -818,9 +843,9 @@ export function PlatformPolicyPanel({ platform }: Props) {
               <option value="!unknown">{t("非其他")}</option>
             </Select>
             <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>{t("按 ASN 组织名启发式判定")}</p>
-            {!asnAvailable && (
+            {!ipTypeAvailable && (
               <p className="muted" style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4 }}>
-                {t("需 ASN 库；当前未安装，此维度不生效")}
+                {t("需 IP 类型库或 ASN 库；当前未安装，此维度不生效")}
               </p>
             )}
           </div>
@@ -921,6 +946,7 @@ export function PlatformPolicyPanel({ platform }: Props) {
           </div>
         </div>
       </section>
+      </fieldset>
 
       <section className="syscfg-section">
         <h4>{t("IP 列表")}</h4>
@@ -1096,6 +1122,7 @@ export function PlatformPolicyPanel({ platform }: Props) {
                       <td>
                         <BlacklistToggle
                           on={blacklisted}
+                          disabled={!form.advanced_enabled}
                           onToggle={(next) => blacklistMutation.mutate({ ip: row.ip, blacklisted: next })}
                         />
                       </td>

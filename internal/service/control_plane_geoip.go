@@ -16,6 +16,9 @@ type GeoIPStatus struct {
 	ASNAvailable        bool   `json:"asn_available"`
 	ASNDBMtime          string `json:"asn_db_mtime"`
 	ASNNextUpdate       string `json:"asn_next_update"`
+	IPTypeAvailable     bool   `json:"ip_type_available"`
+	IPTypeDBMtime       string `json:"ip_type_db_mtime"`
+	IPTypeNextUpdate    string `json:"ip_type_next_update"`
 }
 
 // GetGeoIPStatus returns the current GeoIP status.
@@ -27,8 +30,9 @@ func (s *ControlPlaneService) GetGeoIPStatus() GeoIPStatus {
 		}
 		if t := s.GeoIP.NextScheduledUpdate(); !t.IsZero() {
 			status.NextScheduledUpdate = t.UTC().Format(time.RFC3339Nano)
-			// The ASN database rides the same cron schedule.
+			// The ASN and Anonymous-IP databases ride the same cron schedule.
 			status.ASNNextUpdate = status.NextScheduledUpdate
+			status.IPTypeNextUpdate = status.NextScheduledUpdate
 		}
 		if t := s.GeoIP.ASNLastUpdated(); !t.IsZero() {
 			status.ASNDBMtime = t.UTC().Format(time.RFC3339Nano)
@@ -36,10 +40,21 @@ func (s *ControlPlaneService) GetGeoIPStatus() GeoIPStatus {
 		if loaded, _ := s.GeoIP.ASNStatus(); loaded {
 			status.ASNAvailable = true
 		}
+		if t := s.GeoIP.AnonymousLastUpdated(); !t.IsZero() {
+			status.IPTypeDBMtime = t.UTC().Format(time.RFC3339Nano)
+		}
+		if loaded, _ := s.GeoIP.AnonymousStatus(); loaded {
+			status.IPTypeAvailable = true
+		}
 	}
 	if s.ASN != nil {
 		if loaded, _, _ := s.ASN.Status(); loaded {
 			status.ASNAvailable = true
+		}
+	}
+	if s.Anonymous != nil {
+		if loaded, _, _ := s.Anonymous.Status(); loaded {
+			status.IPTypeAvailable = true
 		}
 	}
 	return status
@@ -72,8 +87,12 @@ func (s *ControlPlaneService) UpdateGeoIPNow(target string) error {
 		if err := s.GeoIP.UpdateASNNow(); err != nil {
 			return internal("geoip update failed", err)
 		}
+	case "ip_type", "anonymous":
+		if err := s.GeoIP.UpdateAnonymousNow(); err != nil {
+			return internal("geoip update failed", err)
+		}
 	default:
-		return invalidArg("target: must be one of geoip|asn|all")
+		return invalidArg("target: must be one of geoip|asn|ip_type|all")
 	}
 	return nil
 }

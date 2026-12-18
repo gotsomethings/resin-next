@@ -16,6 +16,11 @@ type ASNInfo struct {
 // ASNLookupFunc resolves an IP to its ASN/org. ok=false means "not in DB".
 type ASNLookupFunc func(netip.Addr) (ASNInfo, bool)
 
+// IPTypeLookupFunc resolves an IP directly to a coarse IP type
+// (residential / hosting / mobile / unknown). ok=false means "no
+// classification available" and callers fall back to the ASN classifier.
+type IPTypeLookupFunc func(netip.Addr) (string, bool)
+
 // IP type labels used by ip_type_filters.
 const (
 	IPTypeResidential = "residential"
@@ -186,7 +191,18 @@ func MatchIPTypeFilter(info ASNInfo, ok bool, filters []string) bool {
 	if !ok {
 		return false
 	}
-	kind := ClassifyIPType(info)
+	return MatchIPTypeKind(ClassifyIPType(info), true, filters)
+}
+
+// MatchIPTypeKind applies include/exclude IP-type rules against an already
+// resolved kind (residential / hosting / mobile / unknown).
+func MatchIPTypeKind(kind string, ok bool, filters []string) bool {
+	if len(filters) == 0 {
+		return true
+	}
+	if !ok {
+		return false
+	}
 	included := false
 	hasInclude := false
 	for _, raw := range filters {

@@ -57,6 +57,7 @@ type ControlPlaneService struct {
 	Router          *routing.Router
 	GeoIP           *geoip.Service
 	ASN             *geoip.ASNService
+	Anonymous       *geoip.AnonymousService
 	ProbeMgr        *probe.ProbeManager
 	PlatformProbe   *probe.PlatformProbe
 	Verdicts        *VerdictStore

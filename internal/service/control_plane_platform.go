@@ -257,7 +257,7 @@ func (cfg platformConfig) toModel(id string, updatedAtNs int64) model.Platform {
 	return mp
 }
 
-func (cfg platformConfig) toRuntime(id string, asnLookup platform.ASNLookupFunc, blacklist func(netip.Addr) bool) (*platform.Platform, error) {
+func (cfg platformConfig) toRuntime(id string, asnLookup platform.ASNLookupFunc, ipTypeLookup platform.IPTypeLookupFunc, blacklist func(netip.Addr) bool) (*platform.Platform, error) {
 	compiledRegexFilters, err := platform.CompileRegexFilters(cfg.RegexFilters)
 	if err != nil {
 		return nil, err
@@ -277,6 +277,7 @@ func (cfg platformConfig) toRuntime(id string, asnLookup platform.ASNLookupFunc,
 		cfg.AdvancedEnabled,
 	)
 	plat.ASNLookup = asnLookup
+	plat.IPTypeLookup = ipTypeLookup
 	plat.BlacklistLookup = blacklist
 	plat.Probe = cfg.Probe
 	plat.Verdict = cfg.Verdict
@@ -389,6 +390,12 @@ func validatePlatformConfig(cfg *platformConfig, validateRegionFilters bool) *Se
 	if err := validatePlatformEmptyAccountConfig(cfg); err != nil {
 		return err
 	}
+	// With the advanced master switch off none of the advanced layer is
+	// active: policy dimensions, probe/verdict and failover are ignored by the
+	// runtime, so stale or empty values there must not block saving.
+	if !cfg.AdvancedEnabled {
+		return nil
+	}
 	if err := platform.Validate(cfg.Policy); err != nil {
 		return invalidArg(err.Error())
 	}
@@ -409,7 +416,7 @@ func (s *ControlPlaneService) compileAndUpsertPlatform(id string, cfg platformCo
 		return model.Platform{}, nil, invalidArg("name: " + err.Error())
 	}
 
-	plat, err := cfg.toRuntime(id, s.asnLookupFunc(), s.blacklistLookup(id))
+	plat, err := cfg.toRuntime(id, s.asnLookupFunc(), s.ipTypeLookupFunc(), s.blacklistLookup(id))
 	if err != nil {
 		return model.Platform{}, nil, invalidArg(err.Error())
 	}
@@ -1078,7 +1085,6 @@ func (s *ControlPlaneService) ListPlatformEgress(platformID string) ([]PlatformE
 		if rt, ok := s.Pool.GetPlatform(platformID); ok && rt != nil {
 			window = rt.Policy.MinProbeSuccessRateWindow
 			geo := s.geoLookup()
-			asn := s.asnLookupFunc()
 			subLookup := s.Pool.MakeSubLookup()
 			// The list is the platform's IP library: the platform's own filters (base
 			// config + advanced dimensions, including probe rate and probe age) decide
@@ -1100,10 +1106,8 @@ func (s *ControlPlaneService) ListPlatformEgress(platformID string) ([]PlatformE
 					if geo != nil {
 						a.country = geo(ip)
 					}
-					if asn != nil {
-						if info, ok := asn(ip); ok {
-							a.ipType = platform.ClassifyIPType(info)
-						}
+					if kind, ok := s.resolveIPType(ip); ok {
+						a.ipType = kind
 					}
 					aggs[key] = a
 				}
@@ -1199,6 +1203,11 @@ func (s *ControlPlaneService) ListPlatformEgress(platformID string) ([]PlatformE
 func (s *ControlPlaneService) SetPlatformEgressBlacklist(platformID, ipStr string, blacklisted bool) (bool, error) {
 	if _, err := s.getPlatformModel(platformID); err != nil {
 		return false, err
+	}
+	if s.Pool != nil {
+		if plat, ok := s.Pool.GetPlatform(platformID); ok && plat != nil && !plat.AdvancedEnabled {
+			return false, invalidArg("advanced_enabled is off: manual blacklist is part of the advanced layer")
+		}
 	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(ipStr))
 	if err != nil {

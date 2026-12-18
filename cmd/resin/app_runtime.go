@@ -37,6 +37,7 @@ type resinApp struct {
 	accountMatcher  *proxy.AccountMatcherRuntime
 	geoSvc          *geoip.Service
 	asnSvc          *geoip.ASNService
+	anonSvc         *geoip.AnonymousService
 	topoRuntime     *topologyRuntime
 	flushWorker     *state.CacheFlushWorker
 	metricsDB       *metrics.MetricsRepo
@@ -141,6 +142,12 @@ func (a *resinApp) initTopologyRuntime(engine *state.StateEngine) (*netutil.Retr
 	// service owns its download, verification, staleness check and hot reload.
 	a.asnSvc = geoip.NewASNService(filepath.Join(a.envCfg.CacheDir, geoip.DefaultASNFilename))
 	a.geoSvc.AttachASN(a.asnSvc)
+
+	// The Anonymous-IP database (open-anonymous-ip, MaxMind-compatible) is the
+	// primary source for ip_type classification. It comes from its own release;
+	// the GeoIP service owns download, SHA256 verification, staleness and reload.
+	a.anonSvc = geoip.NewAnonymousService(filepath.Join(a.envCfg.CacheDir, geoip.DefaultAnonymousFilename))
+	a.geoSvc.AttachAnonymous(a.anonSvc)
 
 	// Phase 3: Topology (pool, probe, scheduler).
 	topoRuntime, err := newTopologyRuntime(
@@ -431,6 +438,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		ProbeMgr:       a.topoRuntime.probeMgr,
 		GeoIP:          a.geoSvc,
 		ASN:            a.asnSvc,
+		Anonymous:      a.anonSvc,
 		MatcherRuntime: a.accountMatcher,
 	}
 
@@ -472,14 +480,19 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		},
 	)
 
-	// The blacklist lookup also has to be reattached on boot: platforms built from
-	// the database carry no closure, so without this a restart silently disables
-	// blacklist enforcement until the platform is saved again.
+	// The blacklist, ASN and IP-type lookups also have to be reattached on boot:
+	// platforms built from the database carry no closures, so without this a
+	// restart silently disables blacklist / ASN / IP-type filtering until the
+	// platform is saved again.
 	a.topoRuntime.pool.RangePlatforms(func(pl *platform.Platform) bool {
 		pid := pl.ID
 		pl.BlacklistLookup = func(ip netip.Addr) bool { return verdictStore.IsBlacklisted(pid, ip) }
+		pl.ASNLookup = cpService.ASNLookup()
+		pl.IPTypeLookup = cpService.IPTypeLookup()
 		return true
 	})
+	// Views were built before the lookups existed; rebuild so filters apply.
+	a.topoRuntime.pool.RebuildAllPlatforms()
 
 	platformProbe := probe.NewPlatformProbe(probe.PlatformProbeConfig{
 		Pool:   a.topoRuntime.pool,
@@ -497,10 +510,14 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 			a.topoRuntime.pool.RangePlatforms(func(pl *platform.Platform) bool {
 				plat := pl
 				out = append(out, probe.PlatformTarget{
-					ID:      plat.ID,
-					Probe:   plat.Probe,
-					Verdict: plat.Verdict,
+					ID:              plat.ID,
+					AdvancedEnabled: plat.AdvancedEnabled,
+					Probe:           plat.Probe,
+					Verdict:         plat.Verdict,
 					Matches: func(entry *node.NodeEntry) bool {
+						if !plat.AdvancedEnabled {
+							return plat.MatchesBaseConfig(entry, subLookup, geo)
+						}
 						return plat.MatchesConfigFilters(entry, subLookup, geo)
 					},
 				})

@@ -267,10 +267,18 @@ func (s *ControlPlaneService) nodeASN(entry *node.NodeEntry) (geoip.ASNInfo, boo
 	return s.ASN.Lookup(egressIP)
 }
 
-// nodeIPType derives the coarse IP class from the node's ASN org. A node with
-// no ASN data (no egress IP yet, or not covered by the ASN DB) is "unknown" so
-// the 其他 filter can surface it instead of it vanishing from every class.
+// nodeIPType derives the coarse IP class for a node's egress IP. The
+// Anonymous-IP database (and the ASN-org fallback) do the work; a node with no
+// egress IP or no classification at all is "unknown" so the 其他 filter can
+// surface it instead of it vanishing from every class.
 func (s *ControlPlaneService) nodeIPType(entry *node.NodeEntry) string {
+	if entry != nil {
+		if ip := entry.GetEgressIP(); ip.IsValid() {
+			if kind, ok := s.resolveIPType(ip); ok {
+				return kind
+			}
+		}
+	}
 	info, ok := s.nodeASN(entry)
 	if !ok {
 		return platform.IPTypeUnknown

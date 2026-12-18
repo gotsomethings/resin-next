@@ -77,12 +77,26 @@ export function GeoIPPage() {
     },
   });
 
+  const ipTypeUpdateMutation = useMutation({
+    mutationFn: () => updateGeoIPNow("ip_type"),
+    onSuccess: async () => {
+      await statusQuery.refetch();
+      showToast("success", t("IP 类型库更新任务已执行"));
+    },
+    onError: (error) => {
+      showToast("error", formatApiErrorMessage(error, t));
+    },
+  });
+
   const status = statusQuery.data;
   const hasDBTime = Boolean(status?.db_mtime);
   const hasNextSchedule = Boolean(status?.next_scheduled_update);
   const asnAvailable = Boolean(status?.asn_available);
   const hasASNTime = Boolean(status?.asn_db_mtime);
   const hasASNNext = Boolean(status?.asn_next_update);
+  const ipTypeAvailable = Boolean(status?.ip_type_available);
+  const hasIPTypeTime = Boolean(status?.ip_type_db_mtime);
+  const hasIPTypeNext = Boolean(status?.ip_type_next_update);
 
   const singleRegion = useMemo(() => {
     if (!singleResult || !singleResult.region) {
@@ -185,6 +199,43 @@ export function GeoIPPage() {
               <Button size="sm" variant="secondary" onClick={() => void asnUpdateMutation.mutateAsync()} disabled={asnUpdateMutation.isPending || !asnAvailable}>
                 <ArrowDownToLine size={14} className={asnUpdateMutation.isPending ? "spin" : undefined} />
                 {asnUpdateMutation.isPending ? t("更新中...") : t("立即更新")}
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="geoip-status-card">
+            <div className="detail-header">
+              <div>
+                <h3>{t("IP 类型库状态")}</h3>
+                <p>{t("Anonymous-IP 数据库加载时间与下次计划更新")}</p>
+              </div>
+              <Database size={16} />
+            </div>
+
+            <div className="geoip-status-grid">
+              <div className="geoip-kv">
+                <span>{t("IP 类型库更新时间")}</span>
+                <p>{hasIPTypeTime ? formatDateTime(status?.ip_type_db_mtime || "") : "-"}</p>
+              </div>
+              <div className="geoip-kv">
+                <span>{t("IP 类型库下次计划更新")}</span>
+                <p>{hasIPTypeNext ? formatDateTime(status?.ip_type_next_update || "") : "-"}</p>
+              </div>
+            </div>
+
+            {!ipTypeAvailable ? (
+              <p className="muted" style={{ marginTop: 8, fontSize: 12, lineHeight: 1.4 }}>
+                {t("IP 类型库未安装，IP 类型判断回退到 ASN 关键词")}
+              </p>
+            ) : null}
+
+            <div className="geoip-actions">
+              <Badge variant={statusVariant(ipTypeAvailable)}>
+                {ipTypeAvailable ? t("IP 类型库已加载") : t("IP 类型库未加载")}
+              </Badge>
+              <Button size="sm" variant="secondary" onClick={() => void ipTypeUpdateMutation.mutateAsync()} disabled={ipTypeUpdateMutation.isPending || !ipTypeAvailable}>
+                <ArrowDownToLine size={14} className={ipTypeUpdateMutation.isPending ? "spin" : undefined} />
+                {ipTypeUpdateMutation.isPending ? t("更新中...") : t("立即更新")}
               </Button>
             </div>
           </Card>

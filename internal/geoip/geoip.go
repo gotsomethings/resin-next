@@ -96,12 +96,13 @@ func SingBoxOpen(path string) (GeoReader, error) {
 
 // ServiceConfig configures the GeoIP service.
 type ServiceConfig struct {
-	CacheDir       string             // directory where country.mmdb is stored
-	DBFilename     string             // default "country.mmdb"
-	ASNFilename    string             // default "GeoLite2-ASN.mmdb" (same release)
-	UpdateSchedule string             // cron expression, default "0 7 * * *"
-	OpenDB         OpenFunc           // function to open the database
-	Downloader     netutil.Downloader // shared downloader for fetching releases
+	CacheDir          string             // directory where country.mmdb is stored
+	DBFilename        string             // default "country.mmdb"
+	ASNFilename       string             // default "GeoLite2-ASN.mmdb" (same release)
+	AnonymousFilename string             // default "open-anonymous-ip.mmdb" (own release)
+	UpdateSchedule    string             // cron expression, default "0 7 * * *"
+	OpenDB            OpenFunc           // function to open the database
+	Downloader        netutil.Downloader // shared downloader for fetching releases
 }
 
 // ReleaseAPIURL is the GitHub API endpoint for the latest MetaCubeX rules release.
@@ -109,6 +110,16 @@ const ReleaseAPIURL = "https://api.github.com/repos/MetaCubeX/meta-rules-dat/rel
 
 // DefaultASNFilename is the ASN database asset shipped in that same release.
 const DefaultASNFilename = "GeoLite2-ASN.mmdb"
+
+// AnonymousReleaseAPIURL is the GitHub API endpoint for the latest
+// open-anonymous-ip release. That project publishes a MaxMind-compatible
+// Anonymous-IP database (is_hosting_provider / is_residential_proxy / ...)
+// built daily from open lists, because MaxMind itself does not ship
+// GeoLite2-Anonymous-IP for free.
+const AnonymousReleaseAPIURL = "https://api.github.com/repos/davidscarth/open-anonymous-ip/releases/latest"
+
+// DefaultAnonymousFilename is the Anonymous-IP database asset name.
+const DefaultAnonymousFilename = "open-anonymous-ip.mmdb"
 
 // Service provides GeoIP lookup with hot-reloading via RWMutex.
 type Service struct {
@@ -118,7 +129,9 @@ type Service struct {
 	cacheDir    string
 	dbFilename  string
 	asnFilename string
+	anonFilename string
 	asn         *ASNService
+	anonymous   *AnonymousService
 	openDB      OpenFunc
 	downloader  netutil.Downloader
 	cron        *cron.Cron
@@ -148,20 +161,24 @@ func NewService(cfg ServiceConfig) *Service {
 	if cfg.ASNFilename == "" {
 		cfg.ASNFilename = DefaultASNFilename
 	}
+	if cfg.AnonymousFilename == "" {
+		cfg.AnonymousFilename = DefaultAnonymousFilename
+	}
 	if cfg.UpdateSchedule == "" {
 		cfg.UpdateSchedule = "0 7 * * *"
 	}
 	c := cron.New()
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	s := &Service{
-		cacheDir:   cfg.CacheDir,
-		dbFilename:  cfg.DBFilename,
-		asnFilename: cfg.ASNFilename,
-		openDB:     cfg.OpenDB,
-		downloader: cfg.Downloader,
-		cron:       c,
-		lifeCtx:    lifeCtx,
-		lifeCancel: lifeCancel,
+		cacheDir:     cfg.CacheDir,
+		dbFilename:   cfg.DBFilename,
+		asnFilename:  cfg.ASNFilename,
+		anonFilename: cfg.AnonymousFilename,
+		openDB:       cfg.OpenDB,
+		downloader:   cfg.Downloader,
+		cron:         c,
+		lifeCtx:      lifeCtx,
+		lifeCancel:   lifeCancel,
 	}
 
 	// Schedule periodic updates.
@@ -186,6 +203,37 @@ func (s *Service) AttachASN(svc *ASNService) {
 	if svc != nil {
 		svc.SetPath(filepath.Join(s.cacheDir, s.asnFilename))
 	}
+}
+
+// AttachAnonymous enables Anonymous-IP database maintenance on the same
+// schedule. The file comes from its own release (see AnonymousReleaseAPIURL).
+func (s *Service) AttachAnonymous(svc *AnonymousService) {
+	s.anonymous = svc
+	if svc != nil {
+		svc.SetPath(filepath.Join(s.cacheDir, s.anonFilename))
+	}
+}
+
+// AnonymousStatus reports whether the Anonymous-IP database is loaded plus its
+// last error.
+func (s *Service) AnonymousStatus() (loaded bool, lastErr string) {
+	if s == nil || s.anonymous == nil {
+		return false, "anonymous_db_not_configured"
+	}
+	loaded, _, lastErr = s.anonymous.Status()
+	return loaded, lastErr
+}
+
+// AnonymousLastUpdated returns the Anonymous-IP database mtime (zero when absent).
+func (s *Service) AnonymousLastUpdated() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	info, err := os.Stat(filepath.Join(s.cacheDir, s.anonFilename))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 // ASNStatus reports whether the ASN database is loaded plus its last error.
@@ -269,6 +317,34 @@ func (s *Service) Start() error {
 			log.Printf("[geoip] stat ASN db %s: %v", asnPath, statErr)
 		}
 	}
+	if s.anonymous != nil {
+		anonPath := filepath.Join(s.cacheDir, s.anonFilename)
+		s.anonymous.SetPath(anonPath)
+		info, statErr := os.Stat(anonPath)
+		switch {
+		case statErr == nil:
+			if err := s.anonymous.Load(); err != nil {
+				log.Printf("[geoip] failed to load initial Anonymous-IP db: %v", err)
+			}
+			if s.isStale(info.ModTime()) {
+				log.Println("[geoip] Anonymous-IP database is stale, triggering background update")
+				go func() {
+					if err := s.UpdateAnonymousNow(); err != nil {
+						log.Printf("[geoip] Anonymous-IP startup update failed: %v", err)
+					}
+				}()
+			}
+		case os.IsNotExist(statErr):
+			log.Println("[geoip] no local Anonymous-IP database found, triggering background download")
+			go func() {
+				if err := s.UpdateAnonymousNow(); err != nil {
+					log.Printf("[geoip] Anonymous-IP initial download failed: %v", err)
+				}
+			}()
+		default:
+			log.Printf("[geoip] stat Anonymous-IP db %s: %v", anonPath, statErr)
+		}
+	}
 	s.cron.Start()
 	return nil
 }
@@ -322,6 +398,9 @@ func (s *Service) Stop() {
 	if s.asn != nil {
 		s.asn.Close()
 	}
+	if s.anonymous != nil {
+		s.anonymous.Close()
+	}
 }
 
 // Lookup returns the country code for the given IP address.
@@ -363,12 +442,19 @@ func (s *Service) UpdateASNNow() error {
 	return s.updateASNLocked()
 }
 
+// UpdateAnonymousNow refreshes only the Anonymous-IP database.
+func (s *Service) UpdateAnonymousNow() error {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	return s.updateAnonymousLocked()
+}
+
 // UpdateAllNow refreshes both databases under one lock so a single "update
 // now" keeps them in step. Errors from either side are joined.
 func (s *Service) UpdateAllNow() error {
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
-	return errors.Join(s.updateCountryLocked(), s.updateASNLocked())
+	return errors.Join(s.updateCountryLocked(), s.updateASNLocked(), s.updateAnonymousLocked())
 }
 
 // updateCountryLocked installs and reloads the country database.
@@ -397,10 +483,32 @@ func (s *Service) updateASNLocked() error {
 	return s.asn.Load()
 }
 
+// updateAnonymousLocked installs and reloads the Anonymous-IP database.
+// Callers must hold updateMu. No attached service means a no-op.
+func (s *Service) updateAnonymousLocked() error {
+	if s.anonymous == nil {
+		return nil
+	}
+	anonPath, err := s.downloadReleaseAssetFrom(AnonymousReleaseAPIURL, s.anonFilename)
+	if err != nil {
+		return err
+	}
+	if s.anonymous.Path() != anonPath {
+		s.anonymous.SetPath(anonPath)
+	}
+	return s.anonymous.Load()
+}
+
 // downloadReleaseAsset resolves the named asset in the latest MetaCubeX
 // release, downloads it, verifies its SHA256 digest, atomically installs it in
 // cacheDir, and returns the final path.
 func (s *Service) downloadReleaseAsset(assetName string) (string, error) {
+	return s.downloadReleaseAssetFrom(ReleaseAPIURL, assetName)
+}
+
+// downloadReleaseAssetFrom is downloadReleaseAsset against an arbitrary
+// GitHub "releases/latest" API endpoint.
+func (s *Service) downloadReleaseAssetFrom(releaseAPIURL, assetName string) (string, error) {
 	if s.isStopped() {
 		return "", context.Canceled
 	}
@@ -419,7 +527,7 @@ func (s *Service) downloadReleaseAsset(assetName string) (string, error) {
 	}
 
 	// 1. Fetch latest release metadata.
-	releaseBody, err := s.downloader.Download(ctx, ReleaseAPIURL)
+	releaseBody, err := s.downloader.Download(ctx, releaseAPIURL)
 	if err != nil {
 		return "", fmt.Errorf("geoip: fetch release info: %w", err)
 	}

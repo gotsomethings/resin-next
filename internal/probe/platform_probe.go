@@ -27,7 +27,11 @@ type VerdictRecorder interface {
 
 // PlatformTarget is a snapshot of one platform's probe/verdict config.
 type PlatformTarget struct {
-	ID      string
+	ID string
+	// AdvancedEnabled mirrors Platform.AdvancedEnabled. When false the whole
+	// advanced layer (probing, verdict, advanced filters, failover) is off and
+	// the platform probes nothing at all.
+	AdvancedEnabled bool
 	Probe   platform.ProbeConfig
 	Verdict platform.VerdictConfig
 	// Matches reports whether a pool node belongs to this platform's probe
@@ -110,7 +114,7 @@ func (p *PlatformProbe) sweepAll() {
 		return
 	}
 	for _, t := range p.cfg.Targets() {
-		if !t.Probe.Enabled || t.Probe.URL == "" {
+		if !t.AdvancedEnabled || !t.Probe.Enabled || t.Probe.URL == "" {
 			continue
 		}
 		select {
@@ -130,7 +134,7 @@ type probeCandidate struct {
 // sweep probes one platform. Disabled platforms are a hard no-op: the guard
 // lives here (not only in sweepAll) so every entry point honours the switch.
 func (p *PlatformProbe) sweep(t PlatformTarget) {
-	if !t.Probe.Enabled || t.Probe.URL == "" {
+	if !t.AdvancedEnabled || !t.Probe.Enabled || t.Probe.URL == "" {
 		return
 	}
 	now := time.Now()

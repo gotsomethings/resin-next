@@ -152,7 +152,7 @@ func tryFailoverConnect(
 		return tunnelPrepareResult{}, false
 	}
 	plat, ok := deps.router.PlatformByID(failedRoute.PlatformID)
-	if !ok || !plat.Failover.Enabled {
+	if !ok || !plat.AdvancedEnabled || !plat.Failover.Enabled {
 		return tunnelPrepareResult{}, false
 	}
 

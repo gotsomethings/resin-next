@@ -150,6 +150,10 @@ type Platform struct {
 	Policy Policy
 	// ASNLookup is optional; nil means "no ASN database loaded".
 	ASNLookup ASNLookupFunc
+	// IPTypeLookup is optional; it resolves an egress IP straight to a coarse
+	// IP type (Anonymous-IP mmdb). When nil, ip_type_filters falls back to the
+	// ASN-org keyword classifier.
+	IPTypeLookup IPTypeLookupFunc
 
 	// Probe/Verdict configuration and the blacklist lookup (P2).
 	Probe           ProbeConfig
@@ -342,19 +346,49 @@ func (p *Platform) MatchesConfigFilters(
 	// ASN and IP type. Without an ASN database these dimensions cannot be
 	// evaluated; treating every node as a mismatch would empty the platform, so
 	// they simply do not apply.
-	if p.ASNLookup != nil && (len(pol.ASNFilters) > 0 || len(pol.IPTypeFilters) > 0) {
-		info, ok := p.ASNLookup(egressIP)
-		if !MatchASNFilter(info, ok, pol.ASNFilters) {
-			return false
-		}
-		if !MatchIPTypeFilter(info, ok, pol.IPTypeFilters) {
-			return false
-		}
+	if !p.matchASNAndIPTypeFilters(egressIP) {
+		return false
 	}
 
 	// Manual egress IP allow/deny was removed; the stored column is kept for schema
 	// compatibility but no longer participates in matching.
 
+	return true
+}
+
+// matchASNAndIPTypeFilters evaluates asn_filters and ip_type_filters for one
+// egress IP. ip_type prefers the dedicated IPTypeLookup (Anonymous-IP mmdb) and
+// falls back to the ASN-org keyword classifier when the lookup has no answer;
+// with neither lookup available the dimension is skipped so the platform is
+// not emptied.
+func (p *Platform) matchASNAndIPTypeFilters(egressIP netip.Addr) bool {
+	pol := p.Policy
+	needASN := len(pol.ASNFilters) > 0
+	needIPType := len(pol.IPTypeFilters) > 0
+	if !needASN && !needIPType {
+		return true
+	}
+
+	var info ASNInfo
+	asnOK := false
+	if p.ASNLookup != nil {
+		info, asnOK = p.ASNLookup(egressIP)
+	}
+	if needASN && p.ASNLookup != nil {
+		if !MatchASNFilter(info, asnOK, pol.ASNFilters) {
+			return false
+		}
+	}
+	if needIPType {
+		if p.IPTypeLookup != nil {
+			if kind, ok := p.IPTypeLookup(egressIP); ok {
+				return MatchIPTypeKind(kind, true, pol.IPTypeFilters)
+			}
+		}
+		if p.ASNLookup != nil {
+			return MatchIPTypeFilter(info, asnOK, pol.IPTypeFilters)
+		}
+	}
 	return true
 }
 
@@ -414,10 +448,6 @@ func (p *Platform) evaluateNodeWith(
 ) bool {
 	// With the advanced master switch off the platform filters on its base
 	// configuration only: no policy dimensions, no probe verdict, no blacklist.
-	if !p.AdvancedEnabled {
-		return p.MatchesBaseConfig(entry, subLookup, geoLookup) && entry.IsHealthy()
-	}
-
 	if !p.AdvancedEnabled {
 		return p.MatchesBaseConfig(entry, subLookup, geoLookup) && entry.IsHealthy()
 	}
@@ -515,16 +545,8 @@ func (p *Platform) evaluateNodeWith(
 	}
 
 	// 14/15. ASN and IP type.
-	// Without an ASN database these dimensions cannot be evaluated; treating every
-	// node as a mismatch would empty the platform, so they simply do not apply.
-	if p.ASNLookup != nil && (len(pol.ASNFilters) > 0 || len(pol.IPTypeFilters) > 0) {
-		info, ok := p.ASNLookup(egressIP)
-		if !MatchASNFilter(info, ok, pol.ASNFilters) {
-			return false
-		}
-		if !MatchIPTypeFilter(info, ok, pol.IPTypeFilters) {
-			return false
-		}
+	if !p.matchASNAndIPTypeFilters(egressIP) {
+		return false
 	}
 
 	// 16. Manual egress IP allow/deny was removed; it no longer filters nodes.
