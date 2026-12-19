@@ -35,6 +35,17 @@
 * 反向代理匹配 Account 失败后的行为：随机路由 或 拒绝请求。默认是随机路由。
 * 分配新节点的策略：偏好低延迟、偏好闲置 IP、均衡。默认是均衡。
 
+### 高级层（`advanced_enabled` 总开关）
+
+以上是基础配置，任何时候都生效。以下高级层只在 `advanced_enabled=true` 时生效；关闭后整层不生效（不探测、不判决、不换路），平台只按基础配置过滤。`ip_type_filters` 属于基础配置，不受该开关影响。
+
+* `advanced_enabled`：高级层总开关，默认 true（新建平台与 Default 平台同源默认值）。
+* `Policy`：筛选维度（延迟 TopN / 延迟上限 / P95 上限 / 最小存活连击 / 探测通过率与窗口 / 最近成功探测最大年龄 / 最短入池时长 / 出口 IP 版本 / 出口国家 / ASN / IP 类型）。其中 **`ip_type_filters` 是基础维度**（按出口 IP 的离线类型判定，取值 residential / hosting / mobile / unknown，可带 `!` 反选），与 `region_filters` 同级，关闭高级配置也生效。
+* `Probe`：平台主动探测配置（`probe_enabled`、`probe_url`、方法/头/体、通过状态码、间隔、范围）。**探测条件 = `advanced_enabled` 且 `probe_enabled` 且 `probe_url` 非空**；URL 留空等同不探测。探测结果归属出口 IP，写入节点统计与判决台账。
+* `Verdict`：判决/黑名单（`verdict_enabled`、连续失败阈值、黑名单复用与间隔/成功阈值），拉黑的 IP 从该平台可路由视图剔除；手动拉黑/解黑立即重建视图。
+* `Failover`：连接阶段换路（`failover_enabled`、最大换路次数、截止时间、阶段）。
+* 启动时为数据库里已有的平台重新挂载 ASNLookup / IPTypeLookup / BlacklistLookup 并重建可路由视图。
+
 > 默认平台：系统有一个名为 Default 的平台。该平台不可删除，数据库不存在时自动创建。
 
 每个 Platform 会拥有自己的可路由节点池。每个 Platform 的请求是从这个节点池里挑节点路由的。
@@ -486,6 +497,13 @@ Resin 内置了 GeoIP 服务，用于支持 Platform 的 RegionFilters 功能。
     * **可靠性**：下载失败时会自动尝试使用代理节点重试。
 * **查询**：提供 `Lookup(ip netip.Addr) string` 接口，返回 ISO 3166-1 alpha-2 小写国家代码（如 "cn", "us", "hk"）。
 
+### 其他数据源
+
+* **ASN 库**：`GeoLite2-ASN.mmdb`，与 country.mmdb 同一发布（MetaCubeX）同一更新计划，用于 `asn_filters` 与 IP 类型的组织名关键字兜底。
+* **Anonymous-IP 库**：`open-anonymous-ip.mmdb`（MaxMind 兼容格式，来自 `davidscarth/open-anonymous-ip` 每日构建的 release，独立于 MetaCubeX），与 GeoIP 同一 cron 计划更新，SHA256 校验，用于 IP 类型主判据（`is_hosting_provider` / `is_anonymous_vpn` / `is_public_proxy` / `is_tor_exit_node` → hosting；`is_residential_proxy` → residential）。
+* **ip-api 缓存**：`data/cache/ip-api-cache.json`，后台每 5 分钟为缺失 IP 批量查询（100 个/批、2 秒间隔，7 天 TTL）；分类路径只读缓存不发网络请求。只用其 `hosting`/`mobile` 标志；`proxy` 仅在 ASN 关键字未判为消费级 ISP 时采信。
+* **IP 类型判定顺序**：Anonymous-IP 库 → ip-api → ASN 组织名关键字 → `unknown`（不猜 residential）。`GET /api/v1/geoip/status` 返回 `ip_type_available` / `ip_api_cached` 等状态，`?target=ip_type` 可手动触发更新。
+
 ## 节点路由策略
 - 随机模式：从指定平台的节点池中，根据算法概率性选择一个节点。
 - 粘性模式：
@@ -508,7 +526,7 @@ Resin 内置了 GeoIP 服务，用于支持 Platform 的 RegionFilters 功能。
 ### 路由整体流程
 请求到来时，如果 Account 为空，走随机路由，并且不分配新租约表项；否则，查询租约表：
 * 查到表项过期：删除表项，视为没查到。
-* 没查到表项：使用随机路由算法，并分配一个新租约表项。
+* 没查到表项：账号是 `ip-<IPv4>` / `ip6-<32hex>` 时只在该出口 IP 的可路由节点里选（选不到报 `PINNED_IP_UNAVAILABLE`，不回退）；否则使用随机路由算法，并分配一个新租约表项。
 * 查到表项了，并且节点依然存在于 Platform 的可路由节点中，并且出口 IP 没变：使用这个节点。
 * 查到表项了，但节点不存在于 Platform 的可路由节点中，或者节点的出口 IP 变了：使用同 IP 轮换，选个新节点，更新表项。
 
@@ -1809,6 +1827,26 @@ Query（可选）：
 #### 获取租约
 
 **GET** `/platforms/{platform_id}/leases/{account}`
+
+#### 按节点钉租约
+
+**PUT** `/platforms/{platform_id}/leases/{account}`
+
+请求体：
+
+```json
+{ "node_hash": "8f14e45fceea167a5a36dedd4bea2543" }
+```
+
+行为：把该账号的粘性租约固定到 `node_hash` 指定的节点（没有租约就新建；已有则替换）。TTL 取平台的 `sticky_ttl`（≤0 时用 24h）。节点必须在该平台的可路由视图里。
+
+错误码（最小集）：
+
+* `400 INVALID_ARGUMENT`：`node_hash` 非法 / 节点不在可路由视图（如 IP 被拉黑，需先解黑）/ 节点没有有效出口 IP。
+* `404 NOT_FOUND`：平台不存在或节点不存在。
+* `200 OK`：返回租约对象（同 GET lease）。
+
+> 说明：更简单的做法是直接用账号语法 `ip-<出口IP>` / `ip6-<32 位十六进制>`，见「业务身份如何稳定映射到网络身份」第 9 条，不需要先调本接口。
 
 #### 释放租约（运维手动驱逐）
 

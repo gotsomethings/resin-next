@@ -1,6 +1,7 @@
 # Resin 魔改方案 V3 · 终稿（平台策略 / 平台策略探测与并发治理）
 
-> 状态：已定稿，P1/P2 已实现，P3 进行中。本文件是唯一权威规格，实现与验收以本文为准。
+> 状态：历史规格（2026-10-20）。P1/P2 已实现；后续变更加入 v1.0.3–v1.0.11，权威口径以 `DESIGN.md` 与 `CHANGELOG.md` 为准：
+> 高级配置总开关 `advanced_enabled` 关闭后整层不生效（探测/判决/换路）；`ip_type_filters` 改为基础维度（离线库 open-anonymous-ip → ip-api → ASN 关键词，三级都判不出为 unknown）；「开启探测」(`probe_enabled`) 开关恢复，探测需高级配置开 + probe_enabled 开 + URL 非空；手动拉黑立即重建可路由视图；已新增 `PUT /platforms/{id}/leases/{account}` 按节点钉租约；已新增账号语法 `ip-<IPv4>` / `ip6-<32hex>` 钉住出口 IP（本文件「明确不做：手动钉 IP」已作废）。
 
 总则：所有“默认值”只是初始值，全部可在面板或 API 修改。
 
