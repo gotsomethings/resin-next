@@ -128,65 +128,6 @@ func (s *ControlPlaneService) InheritLeaseByPlatformName(platformName, parentAcc
 	return nil
 }
 
-// PinLease pins account's sticky lease to the given node (creating it when
-// the account holds none). A provider plugin uses it to send a test request
-// through one chosen egress node: the node must be in the platform's routable
-// view, so an IP that is blacklisted has to be released first.
-func (s *ControlPlaneService) PinLease(platformID, account, nodeHashHex string) (*LeaseResponse, error) {
-	if s == nil || s.Pool == nil || s.Router == nil {
-		return nil, internal("lease store unavailable", nil)
-	}
-	plat, ok := s.Pool.GetPlatform(platformID)
-	if !ok || plat == nil {
-		return nil, notFound("platform not found")
-	}
-	account = strings.TrimSpace(account)
-	if account == "" {
-		return nil, invalidArg("account: must be non-empty")
-	}
-	h, err := node.ParseHex(strings.TrimSpace(nodeHashHex))
-	if err != nil {
-		return nil, invalidArg("node_hash: invalid format")
-	}
-	entry, ok := s.Pool.GetEntry(h)
-	if !ok {
-		return nil, notFound("node not found")
-	}
-	ip := entry.GetEgressIP()
-	if !ip.IsValid() {
-		return nil, invalidArg("node has no known egress IP")
-	}
-	if !plat.View().Contains(h) {
-		return nil, invalidArg("node is not routable in this platform (release its IP from the blacklist first)")
-	}
-	ttl := time.Duration(plat.StickyTTLNs)
-	if ttl <= 0 {
-		ttl = 24 * time.Hour
-	}
-	now := time.Now()
-	ml := model.Lease{
-		PlatformID:     platformID,
-		Account:        account,
-		NodeHash:       h.Hex(),
-		EgressIP:       ip.String(),
-		CreatedAtNs:    now.UnixNano(),
-		ExpiryNs:       now.Add(ttl).UnixNano(),
-		LastAccessedNs: now.UnixNano(),
-	}
-	if err := s.Router.UpsertLease(ml); err != nil {
-		return nil, internal("pin lease", err)
-	}
-	return &LeaseResponse{
-		PlatformID:   platformID,
-		Account:      account,
-		NodeHash:     h.Hex(),
-		NodeTag:      s.resolveLeaseNodeTag(h),
-		EgressIP:     ip.String(),
-		Expiry:       time.Unix(0, ml.ExpiryNs).UTC().Format(time.RFC3339Nano),
-		LastAccessed: time.Unix(0, ml.LastAccessedNs).UTC().Format(time.RFC3339Nano),
-	}, nil
-}
-
 // DeleteLease removes a single lease.
 func (s *ControlPlaneService) DeleteLease(platformID, account string) error {
 	if _, ok := s.Pool.GetPlatform(platformID); !ok {

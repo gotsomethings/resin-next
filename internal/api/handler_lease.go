@@ -129,39 +129,6 @@ func HandleGetLease(cp *service.ControlPlaneService) http.HandlerFunc {
 	}
 }
 
-// HandlePinLease returns a handler for PUT /api/v1/platforms/{id}/leases/{account}:
-// pin the account's lease to the node named by node_hash.
-func HandlePinLease(cp *service.ControlPlaneService) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		platformID, ok := requireUUIDPathParam(w, r, "id", "platform_id")
-		if !ok {
-			return
-		}
-		account, err := validateAccountPath(r)
-		if err != nil {
-			writeServiceError(w, err)
-			return
-		}
-		var req struct {
-			NodeHash string `json:"node_hash"`
-		}
-		if err := DecodeBody(r, &req); err != nil {
-			writeDecodeBodyError(w, err)
-			return
-		}
-		if strings.TrimSpace(req.NodeHash) == "" {
-			writeInvalidArgument(w, "node_hash: required")
-			return
-		}
-		lease, err := cp.PinLease(platformID, account, req.NodeHash)
-		if err != nil {
-			writeServiceError(w, err)
-			return
-		}
-		WriteJSON(w, http.StatusOK, lease)
-	}
-}
-
 // HandleDeleteLease returns a handler for DELETE /api/v1/platforms/{id}/leases/{account}.
 func HandleDeleteLease(cp *service.ControlPlaneService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
