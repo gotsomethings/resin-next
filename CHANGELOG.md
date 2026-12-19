@@ -9,15 +9,6 @@
 - 段落从 `## ` 开始，到下一个 `## ` 或文件结尾为止。
 - 推送 tag 前先在本地跑一遍抽取，确认非空且命中目标版本。
 
-## v1.0.10 — 2026-12-19
-
-### Added
-
-- **按节点钉租约的接口**：`PUT /api/v1/platforms/{id}/leases/{account}`，body `{"node_hash":"…"}`。
-  把该账号的粘性租约固定到指定节点（没有租约就新建），供外部（供应商插件）用这个出口
-  发一次测试请求。节点必须在该平台的可路由视图里——被拉黑的 IP 要先解黑。
-  实现在 `ControlPlaneService.PinLease`（复用 `Router.UpsertLease`），响应同 GET lease。
-
 ## v1.0.9 — 2026-12-18
 
 ### Fixed
