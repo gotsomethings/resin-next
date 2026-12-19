@@ -59,6 +59,18 @@ var (
 		ResinError: "NO_AVAILABLE_NODES",
 		Message:    "No available nodes for routing",
 	}
+	// A pinned-IP account (ip-<IPv4> / ip6-<32 hex>) that cannot be parsed.
+	ErrInvalidPinnedIPAccount = &ProxyError{
+		HTTPCode:   http.StatusBadRequest,
+		ResinError: "INVALID_ACCOUNT",
+		Message:    "Invalid pinned-IP account: use ip-<IPv4> or ip6-<32 hex digits>",
+	}
+	// A pinned-IP account whose egress IP has no routable node in the platform.
+	ErrPinnedIPUnavailable = &ProxyError{
+		HTTPCode:   http.StatusServiceUnavailable,
+		ResinError: "PINNED_IP_UNAVAILABLE",
+		Message:    "Pinned egress IP has no routable node in this platform",
+	}
 	ErrUpstreamConnectFailed = &ProxyError{
 		HTTPCode:   http.StatusBadGateway,
 		ResinError: "UPSTREAM_CONNECT_FAILED",
@@ -134,6 +146,12 @@ func classifyConnectError(err error) *ProxyError {
 func mapRouteError(err error) *ProxyError {
 	if errors.Is(err, routing.ErrPlatformNotFound) {
 		return ErrPlatformNotFound
+	}
+	if errors.Is(err, routing.ErrInvalidPinnedIP) {
+		return ErrInvalidPinnedIPAccount
+	}
+	if errors.Is(err, routing.ErrPinnedIPUnavailable) {
+		return ErrPinnedIPUnavailable
 	}
 	if errors.Is(err, routing.ErrNoAvailableNodes) {
 		return ErrNoAvailableNodes

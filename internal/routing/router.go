@@ -187,11 +187,26 @@ func (r *Router) decideStickyLease(
 	current Lease,
 	loaded bool,
 ) (Lease, xsync.ComputeOp, RouteResult, error) {
+	// A pinned-IP account (ip-<IPv4> / ip6-<32 hex>) names the egress IP it
+	// wants. Malformed addresses are an error, never a fallback to random.
+	pinnedIP, pinned, perr := ParsePinnedIPAccount(account)
+	if perr != nil {
+		return current, xsync.CancelOp, RouteResult{}, perr
+	}
+
 	hadPreviousLease := loaded
 	invalidation := leaseInvalidationNone
 
 	if loaded && current.IsExpired(now) {
 		invalidation = leaseInvalidationExpire
+		loaded = false
+	}
+
+	if loaded && pinned && current.EgressIP != pinnedIP {
+		// The account now names a different egress IP than the stored lease
+		// (e.g. the lease was created before the account was pinned, or pinned
+		// elsewhere through the admin API): drop it and rebuild pinned.
+		invalidation = leaseInvalidationRemove
 		loaded = false
 	}
 
@@ -229,7 +244,7 @@ func (r *Router) createOrAbortStickyLease(
 	hadPreviousLease bool,
 	invalidation leaseInvalidationReason,
 ) (Lease, xsync.ComputeOp, RouteResult, error) {
-	newLease, createdResult, err := r.createLease(plat, state, targetDomain, now, nowNs)
+	newLease, createdResult, err := r.createLease(plat, state, account, targetDomain, now, nowNs)
 	if err != nil {
 		r.cleanupPreviousLease(state, previous, hadPreviousLease, invalidation, plat.ID, account)
 		lease, op := abortLeaseCreate(previous, hadPreviousLease)
@@ -316,13 +331,36 @@ func (r *Router) tryLeaseSameIPRotation(
 func (r *Router) createLease(
 	plat *platform.Platform,
 	state *PlatformRoutingState,
+	account string,
 	targetDomain string,
 	now time.Time,
 	nowNs int64,
 ) (Lease, RouteResult, error) {
-	h, entry, err := r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
-	if err != nil {
-		return Lease{}, RouteResult{}, err
+	var (
+		h     node.Hash
+		entry *node.NodeEntry
+		err   error
+	)
+	// Pinned-IP accounts only ever pick a node with that exact egress IP from
+	// the platform's routable view; when none exists the request fails instead
+	// of silently landing on a different IP.
+	if pinnedIP, pinned, perr := ParsePinnedIPAccount(account); perr != nil {
+		return Lease{}, RouteResult{}, perr
+	} else if pinned {
+		best, ok := chooseSameIPRotationCandidate(plat, r.pool, pinnedIP, targetDomain, r.authorities(), r.p2cWindow())
+		if !ok {
+			return Lease{}, RouteResult{}, fmt.Errorf("%w: no routable node with egress ip %s in platform %s", ErrPinnedIPUnavailable, pinnedIP, plat.Name)
+		}
+		h = best
+		entry, ok = r.pool.GetEntry(h)
+		if !ok {
+			return Lease{}, RouteResult{}, fmt.Errorf("%w: node %s left the pool", ErrPinnedIPUnavailable, h.Hex())
+		}
+	} else {
+		h, entry, err = r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
+		if err != nil {
+			return Lease{}, RouteResult{}, err
+		}
 	}
 	ttl := plat.StickyTTLNs
 	if ttl <= 0 {
@@ -421,11 +459,29 @@ func chooseSameIPRotationCandidate(
 	authorities []string,
 	window time.Duration,
 ) (node.Hash, bool) {
+	return chooseSameIPCandidateExcluding(plat, pool, targetIP, targetDomain, authorities, window, node.Zero)
+}
+
+// chooseSameIPCandidateExcluding picks a routable node whose egress IP is
+// targetIP, skipping exclude (used by connect-stage failover for pinned-IP
+// accounts, which may switch nodes but never egress IPs).
+func chooseSameIPCandidateExcluding(
+	plat *platform.Platform,
+	pool PoolAccessor,
+	targetIP netip.Addr,
+	targetDomain string,
+	authorities []string,
+	window time.Duration,
+	exclude node.Hash,
+) (node.Hash, bool) {
 	bestKnownHash := node.Zero
 	bestKnownLatency := time.Duration(math.MaxInt64)
 	fallbackHash := node.Zero
 
 	plat.View().Range(func(h node.Hash) bool {
+		if h == exclude {
+			return true
+		}
 		entry, ok := pool.GetEntry(h)
 		if !ok || entry.GetEgressIP() != targetIP {
 			return true

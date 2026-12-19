@@ -72,6 +72,13 @@
    * URL 身份段（`Platform.Account` / `Platform:Account`）接口定位为“简单使用 / 手动调试”；正式集成推荐通过请求头 `X-Resin-Account` 提供 Account。`X-Resin-Account` 的优先级高于 URL 身份段的 Account。
 7. Platform 名称在创建/更新时先 trim，再校验：非空、全局唯一、不可命中保留字（`Default`/`api`），且不得包含 `.:|/\@?#%~` 与空格、tab、换行、回车。
 8. 当 Platform 未提供，默认使用 Default 平台。当代理的 Account 未提供，默认使用平台内的随机路由。
+9. 钉住出口 IP 的 Account（`ip-<IPv4>` / `ip6-<32 位十六进制>`）：
+   * 正向/反向代理的 Account 以 `ip-` 或 `ip6-` 开头（前缀不区分大小写）时，表示把该账号的粘性租约**钉在指定出口 IP** 上：按该 IP 在平台可路由视图里选节点（同 IP 多节点时取延迟更优者），之后一直固定走这个出口。
+   * IPv4 写法：`ip-116.38.204.174`（例如用户名 `KR-OC.ip-116.38.204.174`）。
+   * IPv6 写法：`ip6-<32 位十六进制>`（完整的 128 位地址，不带冒号；因为 HTTP Basic 认证的用户名按 `:` 切分，不能直接写 `ip-2001:db8::1`）。示例：`2001:db8::1` → `ip6-20010db8000000000000000000000001`。
+   * **绝不回退**：IP 非法或写法不支持 → `INVALID_ACCOUNT`；该 IP 没有可路由节点（不在池 / 不在平台视图，含被拉黑或被策略切掉）→ `PINNED_IP_UNAVAILABLE`。被钉的租约失效后重建时，以及连接阶段换路（failover）时，都只在同一 IP 的节点里找，找不到就报错，不会换到别的 IP。
+   * 非 `ip-`/`ip6-` 前缀的 Account 行为不变（仍为普通粘性键）。
+
 
 正向代理例子（V1）：
 | 正向代理认证（`user:pass`） | ProxyToken | Platform | Account |
@@ -173,6 +180,8 @@ URL 不允许包含查询部分与 ? 字符。
 | Platform 不存在 | 404 Not Found | `PLATFORM_NOT_FOUND` | 指定的 Platform Name 找不到对应的 Platform。 |
 | Account 匹配失败且策略为 REJECT | 403 Forbidden | `ACCOUNT_REJECTED` | 反向代理中 Account 提取/匹配失败，且该 Platform 的 `ReverseProxyMissAction` 配置为 `REJECT`。 |
 | 无可用节点（可路由集合为空） | 503 Service Unavailable | `NO_AVAILABLE_NODES` | Platform 的可路由节点池为空，无法分配节点。 |
+| 钉 IP 的 Account 格式错误 | 400 Bad Request | `INVALID_ACCOUNT` | `ip-` / `ip6-` 前缀的 Account 地址非法或写法不支持（IPv6 必须用 `ip6-<32 位十六进制>`）。 |
+| 钉 IP 的 Account 无可路由节点 | 503 Service Unavailable | `PINNED_IP_UNAVAILABLE` | 该出口 IP 在平台可路由视图中没有节点（不存在、被拉黑或被策略切掉）；不会回退到其它 IP。 |
 
 ### 上游连接/请求错误
 

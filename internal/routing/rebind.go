@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Resinat/Resin/internal/netutil"
@@ -32,21 +33,47 @@ func (r *Router) RebindLease(platName, account, target string, failedHash node.H
 		p2cWindow = r.p2cWindow()
 	}
 
-	h, err := randomRouteExcluding(
-		plat,
-		state.IPLoadStats,
-		r.pool,
-		netutil.ExtractDomain(target),
-		authorities,
-		p2cWindow,
-		failedHash,
+	var (
+		h     node.Hash
+		entry *node.NodeEntry
 	)
-	if err != nil {
-		return RouteResult{}, err
+	// A pinned-IP account may switch nodes on failover but never egress IPs:
+	// only consider another routable node with the same pinned IP.
+	pinnedIP, pinned, perr := ParsePinnedIPAccount(account)
+	if perr != nil {
+		return RouteResult{}, perr
 	}
-	entry, ok := r.pool.GetEntry(h)
-	if !ok {
-		return RouteResult{}, ErrNoAvailableNodes
+	if pinned {
+		best, ok := chooseSameIPCandidateExcluding(
+			plat, r.pool, pinnedIP, netutil.ExtractDomain(target), authorities, p2cWindow, failedHash,
+		)
+		if !ok {
+			return RouteResult{}, fmt.Errorf("%w: no alternate node with egress ip %s", ErrPinnedIPUnavailable, pinnedIP)
+		}
+		h = best
+		entry, ok = r.pool.GetEntry(h)
+		if !ok {
+			return RouteResult{}, ErrPinnedIPUnavailable
+		}
+	} else {
+		var rerr error
+		h, rerr = randomRouteExcluding(
+			plat,
+			state.IPLoadStats,
+			r.pool,
+			netutil.ExtractDomain(target),
+			authorities,
+			p2cWindow,
+			failedHash,
+		)
+		if rerr != nil {
+			return RouteResult{}, rerr
+		}
+		var ok bool
+		entry, ok = r.pool.GetEntry(h)
+		if !ok {
+			return RouteResult{}, ErrNoAvailableNodes
+		}
 	}
 
 	now := time.Now()

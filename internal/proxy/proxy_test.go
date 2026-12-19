@@ -635,6 +635,12 @@ func TestMapRouteError(t *testing.T) {
 	if pe := mapRouteError(routing.ErrNoAvailableNodes); pe != ErrNoAvailableNodes {
 		t.Fatalf("expected ErrNoAvailableNodes, got %v", pe)
 	}
+	if pe := mapRouteError(routing.ErrInvalidPinnedIP); pe != ErrInvalidPinnedIPAccount {
+		t.Fatalf("expected ErrInvalidPinnedIPAccount, got %v", pe)
+	}
+	if pe := mapRouteError(routing.ErrPinnedIPUnavailable); pe != ErrPinnedIPUnavailable {
+		t.Fatalf("expected ErrPinnedIPUnavailable, got %v", pe)
+	}
 	if pe := mapRouteError(io.ErrUnexpectedEOF); pe != ErrInternalError {
 		t.Fatalf("expected ErrInternalError for unknown, got %v", pe)
 	}
